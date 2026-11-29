@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-chroma_engine.py — Sovereign Art-Direction-First OKLCH Compiler & Dual WCAG 2.2 / APCA Engine (v8.1).
+chroma_engine.py — Sovereign Art-Direction-First OKLCH Compiler & Dual WCAG 2.2 / APCA Engine (v8.2).
 Clean-slate Nov 2026 + Playbook 19 architecture:
 - Separates creative Art Direction (--spec chroma_spec.json) from deterministic color engineering.
 - Full 360° OKLCH spectrum without hue-range censorship (up to 6 ecosystems).
@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-ENGINE_VERSION = "8.1"
+ENGINE_VERSION = "8.2"
 
 
 BANNED_SLOP_HEXES = {
@@ -306,11 +306,13 @@ def _audit_ecosystem(themes: Dict[str, Dict[str, Dict[str, Any]]]) -> Dict[str, 
         t = themes[mode_name]
         bg = t["background"]["hex"]
         txt = t["text_primary"]["hex"]
+        bdy = t["text_body"]["hex"]
         prim = t["primary"]["hex"]
         on_p = t["on_primary"]["hex"]
         mut = t["text_muted"]["hex"]
         out[mode_name] = {
             "body_to_bg_ratio": wcag_contrast_ratio(txt, bg),
+            "prose_to_bg_ratio": wcag_contrast_ratio(bdy, bg),
             "headings_to_bg_ratio": wcag_contrast_ratio(prim, bg),
             "button_to_bg_ratio": wcag_contrast_ratio(on_p, prim),
             "muted_to_bg_ratio": wcag_contrast_ratio(mut, bg),
@@ -368,6 +370,14 @@ def _harden_mode_tokens(raw_spec: Dict[str, Any], is_dark: bool, label_suffix: s
         sf_tok = make_color_token(bg_l + 0.05, max(0.005, sf_tok["components"]["chroma"]), sf_tok["components"]["hue"] or neu_h, sf_tok["$description"])
 
     txt_tok = _ensure_contrast(txt_tok, bg_hex, is_dark, min_wcag=7.0, min_lc=75.0, preserve_if_ok=True)
+    raw_body = raw_spec.get("text_body") or raw_spec.get("body")
+    if raw_body:
+        body_tok = token_from_input(raw_body, f"Tinta cuerpo lectura{label_suffix}")
+    else:
+        body_l = max(0.86, min(0.93, txt_tok["components"]["lightness"] - 0.04)) if is_dark else min(0.28, max(0.20, txt_tok["components"]["lightness"] + 0.05))
+        body_c = min(0.012, txt_tok["components"]["chroma"] + 0.002)
+        body_tok = make_color_token(body_l, body_c, neu_h, f"Tinta cuerpo lectura{label_suffix}")
+    body_tok = _ensure_contrast(body_tok, bg_hex, is_dark, min_wcag=12.0, min_lc=85.0, preserve_if_ok=True)
     mut_tok = _ensure_contrast(mut_tok, bg_hex, is_dark, min_wcag=4.5, min_lc=50.0, preserve_if_ok=True)
 
     # Guarantee primary CTA pops cleanly off its background (>=3.0:1 UI graphic contrast) without washing out rich dark pigments
@@ -395,6 +405,7 @@ def _harden_mode_tokens(raw_spec: Dict[str, Any], is_dark: bool, label_suffix: s
         "background": bg_tok,
         "surface": sf_tok,
         "text_primary": txt_tok,
+        "text_body": body_tok,
         "text_muted": mut_tok,
         **extra,
     }
@@ -527,6 +538,7 @@ def parse_ecosystems_from_brief(brief_text: str) -> List[Dict[str, Any]]:
         "color-background": "background", "background": "background", "bg": "background",
         "color-surface": "surface", "surface": "surface",
         "color-text-primary": "text_primary", "text_primary": "text_primary", "text-primary": "text_primary", "text": "text_primary",
+        "color-text-body": "text_body", "text_body": "text_body", "text-body": "text_body", "body": "text_body",
         "color-text-muted": "text_muted", "text_muted": "text_muted", "text-muted": "text_muted", "muted": "text_muted",
     }
     specs: List[Dict[str, Any]] = []
@@ -1041,6 +1053,7 @@ def build_dtcg_3_layer_tokens(selected: Dict[str, Any], geom: Dict[str, Any]) ->
                 "surface_elevated": {"$value": "{color.primitive.light.surface_elevated}"},
                 "border": {"$value": "{color.primitive.light.border_subtle}"},
                 "text": {"$value": "{color.primitive.light.text_primary}"},
+                "text_body": {"$value": "{color.primitive.light.text_body}"},
                 "muted": {"$value": "{color.primitive.light.text_muted}"},
                 "primary": {"$value": "{color.primitive.light.primary}"},
                 "on_primary": {"$value": "{color.primitive.light.on_primary}"},
@@ -1083,7 +1096,7 @@ def build_brandfont_export(brand: str, vslug: str, arch: str, ecosystems: List[D
                     ("primary", "primary", "Primary"), ("on_primary", "on_primary", "On Primary"),
                     ("secondary", "secondary", "Secondary"), ("accent", "accent", "Accent"),
                     ("background", "bg", "Background"), ("surface", "surface", "Surface"),
-                    ("text_primary", "text", "Text Primary"), ("text_muted", "muted", "Text Muted"),
+                    ("text_primary", "text", "Text Primary"), ("text_body", "text_body", "Text Body"), ("text_muted", "muted", "Text Muted"),
                 )
             ],
         })
@@ -1129,6 +1142,7 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
             f"  --brand-surface-elevated: {src['surface_elevated']['$value']};\n"
             f"  --brand-border: {src['border_subtle']['$value']};\n"
             f"  --brand-text: {src['text_primary']['$value']};\n"
+            f"  --brand-text-body: {src['text_body']['$value']};\n"
             f"  --brand-muted: {src['text_muted']['$value']};\n"
             f"  --brand-gradient-hero: linear-gradient(145deg in oklch, color-mix(in oklch, var(--brand-primary) {hero_pct}, var(--brand-surface)), var(--brand-bg) 72%);\n"
             f"  --brand-gradient-cta: linear-gradient(135deg in oklch, var(--brand-primary), color-mix(in oklch, var(--brand-accent) 34%, var(--brand-primary)));\n"
@@ -1148,7 +1162,7 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
         "  --color-brand-accent: var(--brand-accent);\n  --color-brand-on-accent: var(--brand-on-accent);\n"
         "  --color-brand-bg: var(--brand-bg);\n  --color-brand-surface: var(--brand-surface);\n"
         "  --color-brand-surface-elevated: var(--brand-surface-elevated);\n  --color-brand-border: var(--brand-border);\n"
-        "  --color-brand-text: var(--brand-text);\n  --color-brand-muted: var(--brand-muted);\n"
+        "  --color-brand-text: var(--brand-text);\n  --color-brand-text-body: var(--brand-text-body);\n  --color-brand-muted: var(--brand-muted);\n"
         "  --radius-card: var(--brand-radius-card);\n  --radius-control: var(--brand-radius-control);\n}"
     )
     bslug = re.sub(r"[^a-z0-9-]+", "-", brand_slug.lower()).strip("-") or "default"
@@ -1160,6 +1174,12 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
         f"[data-brand=\"{bslug}\"]{alt_attr},\n{alt_attr} {{\n"
         + _mv(alt_src, default_mode != "dark") + "}\n"
         ":root { accent-color: var(--brand-primary); caret-color: var(--brand-primary); scrollbar-color: color-mix(in oklch, var(--brand-text) 28%, transparent) var(--brand-bg); }\n"
+        "@layer base {\n"
+        "  html { color-scheme: dark light; }\n"
+        "  body { background-color: var(--brand-bg); color: var(--brand-text-body); font-family: var(--font-body, system-ui, sans-serif); }\n"
+        "  h1, h2, h3 { color: var(--brand-text); }\n"
+        "  a { text-underline-offset: 0.22em; text-decoration-thickness: 1.5px; }\n"
+        "}\n"
         "::selection { background-color: color-mix(in oklch, var(--brand-primary) 24%, transparent); color: var(--brand-text); }\n"
         ":focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }\n"
         "@media (prefers-contrast: more) { :root { --card-border: 1px solid var(--brand-text); } }"
@@ -1189,7 +1209,7 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
 
 
 # -----------------------------------------------------------------------------
-# Visual HTML Preview (v8.1 — Lean, Compact Grid with PB19 Depth & Single Mode Switch)
+# Visual HTML Preview (Lean, Compact Grid with PB19 Depth & Single Mode Switch)
 # -----------------------------------------------------------------------------
 
 def render_chroma_preview_html(manifest: Dict[str, Any]) -> str:
@@ -1265,7 +1285,7 @@ def render_chroma_preview_html(manifest: Dict[str, Any]) -> str:
 <html lang="es" data-view-mode="{default_mode}">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Chroma v8.1 — {vslug} ({brand_esc})</title>
+<title>Chroma v{ENGINE_VERSION} — {vslug} ({brand_esc})</title>
 <style>
   * {{ box-sizing:border-box; margin:0; padding:0; }}
   body {{ font-family:system-ui,-apple-system,sans-serif; background:#0d0f13; color:#eceef2; padding:22px; }}
@@ -1305,7 +1325,7 @@ def render_chroma_preview_html(manifest: Dict[str, Any]) -> str:
 <div class="wrap">
   <header class="topbar">
     <div>
-      <h1>Chroma v8.1 — {vslug} ({brand_esc})</h1>
+      <h1>Chroma v{ENGINE_VERSION} — {vslug} ({brand_esc})</h1>
       <p>Fuente: {html_lib.escape(str(manifest.get('source_ssot', '')))} · {len(manifest.get('ecosystems', []))} mundos OKLCH · WCAG AAA + APCA + Profundidad PB19</p>
     </div>
     <div class="ctrls">
@@ -1454,7 +1474,7 @@ def generate_chroma_manifest(
 
 
 def run_unit_tests() -> int:
-    print("Running chroma_engine v8.1 full-spectrum & PB19 depth unit tests...")
+    print(f"Running chroma_engine v{ENGINE_VERSION} full-spectrum & PB19 depth unit tests...")
     with tempfile.TemporaryDirectory(prefix="chroma_v81_test_") as tmp:
         tp = Path(tmp)
         spec_p = tp / "chroma_spec.json"
@@ -1574,19 +1594,22 @@ def run_unit_tests() -> int:
                 for mn in ("dark", "light"):
                     t = eco["themes"][mn]
                     assert wcag_contrast_ratio(t["on_primary"]["hex"], t["primary"]["hex"]) >= 4.5
+                    assert wcag_contrast_ratio(t["text_body"]["hex"], t["background"]["hex"]) >= 12.0, "AAA prose token required"
                     for tok in t.values():
                         assert tok["hex"].lower() != "#000000"
                         assert tok["hex"].lower() not in BANNED_SLOP_HEXES
+        css_all = m_spec["css_integration"]["css_variables_root"]
+        assert "--brand-text-body" in css_all and "@layer base" in css_all, "Tailwind v4 cascade protection + prose token required"
 
         html_out = render_chroma_preview_html(m_spec)
-        assert "Chroma v8.1" in html_out and "achromBtn" in html_out and "modeToggleBtn" in html_out
+        assert f"Chroma v{ENGINE_VERSION}" in html_out and "achromBtn" in html_out and "modeToggleBtn" in html_out
         if shutil.which("node"):
             for i, s_body in enumerate(re.findall(r"<script[^>]*>(.*?)</script>", html_out, re.S)):
                 js_tmp = tp / f"chroma_{i}.js"
                 js_tmp.write_text(s_body, encoding="utf-8")
                 res = subprocess.run(["node", "--check", str(js_tmp)], capture_output=True, text=True)
                 assert res.returncode == 0, res.stderr
-    print("✅ CHROMA ENGINE v8.1 UNIT TESTS PASSED (Full 360° OKLCH spectrum, 6 ecosystems, PB19 depth tokens, lean preview)")
+    print(f"✅ CHROMA ENGINE v{ENGINE_VERSION} UNIT TESTS PASSED (Full 360° OKLCH spectrum, 6 ecosystems, PB19 depth tokens, lean preview)")
     return 0
 
 

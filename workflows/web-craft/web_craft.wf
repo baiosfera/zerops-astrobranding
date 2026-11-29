@@ -1,5 +1,5 @@
 """
-web_craft.wf — Portable, Token-Frugal Multi-Brand Astro 5 SSR + PB19 + SEO-AEO-GEO + Ads-First Workflow (v1.0).
+web_craft.wf — Portable, Token-Frugal Multi-Brand Astro 5 SSR + PB19 + SEO-AEO-GEO + Ads-First Workflow (v1.1).
 Compiled via Antigravity `run_workflow`.
 Design goals:
 - Anti-convergence across sibling brands (0-token Python preflight extracts sibling visual worlds to forbid repetition).
@@ -78,9 +78,9 @@ Lee solo los encabezados clave de `{PLAYBOOKS_DIR}/19_web_design_systems_craft_a
 
 Tareas obligatorias:
 1. Escribe `{web_root}/PRODUCT.md` con verdad del producto, audiencia, modo de superficie (`Persuade` | `Operate` | `Read` | `Experience`) e invariantes de copy/telemetría.
-2. Compromete un mundo visual propio DISTINTO a `sibling_worlds_to_differentiate_from` y escribe `{web_root}/DESIGN.md` (y copia en `{ws_dir}/brand/DESIGN.md`) incluyendo: tokens OKLCH 3 capas, estrategia cromática, tipografías `@fontsource-variable/*` instaladas, diales (`VARIANCE`/`MOTION`/`DENSITY`), lista explícita de `refusals` (sin `transition-all`, sin `01/02/03`, sin eyebrows en mayúsculas, sin degradados de texto, sin borde+sombra pesada) y criterios verificables en `1440x900` y `390x844`.
-3. Si `{envato_wordmark_url}` no está vacío, genera el componente SVG vectorial `BrandWordmark.astro` usando `envato_font_preview.py` (`fetch_svg_preview` + `sanitize_inline_svg`) sin instalar fuentes fantasma.
-4. Genera o verifica imágenes WebP propias en `{web_root}/public/images/` y `og` (`1200x630`, `< 300 KB`) + suite de favicons de 5 capas.""",
+2. Compromete un mundo visual propio DISTINTO a `sibling_worlds_to_differentiate_from` y escribe `{web_root}/DESIGN.md` (y copia en `{ws_dir}/brand/DESIGN.md`) incluyendo: tokens OKLCH 3 capas con `--brand-text-body` (>= 12:1 AAA separado de `--brand-muted`) y `@layer base` para reglas HTML/CSS base, tipografías `@fontsource-variable/*` instaladas, diales (`VARIANCE`/`MOTION`/`DENSITY`), lista explícita de `refusals` (sin `transition-all`, sin `01/02/03`, sin eyebrows en mayúsculas, sin degradados de texto, sin borde+sombra pesada) y criterios verificables en `1440x900` y `390x844`.
+3. Mantén aislamiento de entidad de marca por vertical: si es una submarca independiente, dale su propio `BrandMark.astro` (monograma SVG) y `BrandWordmark.astro` (vía `envato_font_preview.py` cuando aplique) en encabezado y `<title>`, sin heredar el nombre de la marca matriz en el branding de la vertical (solo un discreto retorno contextual).
+4. Genera o verifica imágenes WebP temáticas y retratos reales del fundador adaptados al fondo/luz editorial (cero escenas abstractas desconectadas del tema) en `{web_root}/public/images/` y `og` (`1200x630`, `< 300 KB`) + suite de favicons de 5 capas.""",
     schema=contract_schema,
     role="PB19 Visual Contract Director",
     model="pro",
@@ -100,8 +100,8 @@ build_schema = {
 }
 build_res = await agent(
     f"""Implementa en `{web_root}` la superficie Astro 5 SSR para `{vertical}` siguiendo `{web_root}/PRODUCT.md`, `{web_root}/DESIGN.md`, `astro-web` y `seo-aeo-geo`:
-1. Usa exclusivamente tokens semánticos `--brand-*` de `brandbook-theme.css` (0 hex sueltos, 0 `indigo-*`, 0 `transition-all`).
-2. Respeta Hero Punch Budget (`H1` 6–14 palabras, subtítulo <= 26 palabras, prueba inmediata arriba del pliegue, bloque `PB06` debajo del pliegue) y como máximo 1 bloque `data-motion-focal` por página.
+1. Usa exclusivamente tokens semánticos de `brandbook-theme.css` (`--brand-text-body` >= 12:1 AAA para prosa legible, reservando `--brand-muted` solo para metadatos breves; 0 hex sueltos, 0 `indigo-*`, 0 `transition-all`) y protege las reglas base (`html`, `body`, `h1..h3`, `a`) dentro de `@layer base` para no pisar utilidades Tailwind v4.
+2. Respeta Hero Punch Budget (`H1` 6–14 palabras sin repetir prefijos redundantes de marca, lenguaje humano plano antes de cualquier sigla, subtítulo <= 26 palabras, prueba o evaluación directa arriba del pliegue, bloque `PB06` debajo del pliegue) y como máximo 1 bloque `data-motion-focal` por página.
 3. En privacidad (`CookieConsent.astro`): botones 100 % simétricos y compactos sin tapar CTAs. En formularios asíncronos: 8 estados + `aria-busy`.
 4. `seo-aeo-geo`: `@graph` JSON-LD con `ImageObject`, `<link rel="describedby" href="/llms.txt" />`, `/llms.txt`, `/llms-full.txt`, `/robots.txt` host-aware (`noindex` en preview), `/sitemap.xml`, `og:image` `1200x630` y favicons 5 capas.
 5. `ads-first`: capa `/[vertical]/lp/[slug]` aislada (`noindex, follow` por defecto), cookie first-party `__attr_session` (`90d` sin fabricar UTMs) y endpoint `POST /api/v1/telemetry/capi` dormant-safe.""",

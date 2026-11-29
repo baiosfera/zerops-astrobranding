@@ -1,5 +1,5 @@
 """
-brand_studio.wf — Portable Antigravity `run_workflow` 5-Phase Playbook-First Brand Pipeline (v2.2).
+brand_studio.wf — Portable Antigravity `run_workflow` 5-Phase Playbook-First Brand Pipeline (v2.4).
 Compiled with Python top-level await (`ast.PyCF_ALLOW_TOP_LEVEL_AWAIT`) via `run_workflow(ScriptPath=..., Args=...)`.
 Hermes/CrewAI remain strictly reserved for post-launch 24/7 monitoring & ops.
 """
@@ -29,7 +29,7 @@ stop_idx = phase_order.index(stop_after)
 should_run = lambda name: start_idx <= phase_order.index(name) <= stop_idx
 
 log(
-    f"Starting brand-studio v2.2 for {project}/{vertical} "
+    f"Starting brand-studio v2.4 for {project}/{vertical} "
     f"(intake={intake_mode}, archetype={offer_archetype}, offer_model={offer_model}, "
     f"lead_magnet={lead_magnet_mechanism}, ads_first={enable_ads_first_layer}, "
     f"vsl={vsl_mode}, mesh={enable_cross_funnel_mesh}, affiliates={enable_affiliate_layer}, "
@@ -131,7 +131,7 @@ if should_run("phase_3_concatenation"):
     concat_res = await agent(
         f"""Fase 3 Conversion & Telemetry Architect: Lee las secciones aplicables de PB01, PB03, PB04, PB05, PB07, PB09, PB12, PB13, PB14, PB16 (Módulo 6), {PLAYBOOKS_DIR}/18_affiliate_referral_and_partner_growth.md y la skill `ad-telemetry`.
 Construye `{ws_dir}/strategy/concatenation_matrix.json` cumpliendo `MasterConcatenationMatrix` (`offer_archetype='{offer_archetype}'`, `offer_model='{offer_model}'`, `vsl_mode='{vsl_mode}'`, `lead_magnet_mechanism='{lead_magnet_mechanism}'`):
-- **Lead Magnet Polimórfico Opcional (`InteractiveProofSpec`):** Selecciona el mecanismo que mejor encaja con el perfil comprador y ángulo de entrada: `none` (directo a VSL/evaluación/checkout), `freedom_leverage_index` (Libertad = Beneficios / Horas), `diagnostic_quiz`, `roi_cost_gap`, `commission_simulator`, `resource_guide` o `micro_trial`.
+- **Mecanismo de Conversión Calibrado por `ad-library` (`InteractiveProofSpec`):** Contrasta patrones ganadores reales en `ad-library` antes de elegir el mecanismo: prioriza calificación directa acotada (`none` / formulario de 3 preguntas de etapa, cuello de botella y horizonte hacia evaluación o guía) sobre calculadoras infladas que regalan diagnóstico sin filtro o jerga contable/legal regional salvo exigencia explícita del dominio.
 - **Oferta `offer_rings` (`1 -> N`):** modela anillos de acceso coherentes (`entry`, `core`, `inner_circle`, `done_for_you`) bajo una arquitectura unificada.
 - **Reserva `dynamic_campaign_routes`:** si `enable_ads_first_layer={enable_ads_first_layer}`, declara `/{vertical}/lp/<slug>` (`noindex, follow` por defecto) conectado a la pasarela, CAPI y UTMs.
 - **Regla de telemetría:** dispara `ViewContent` exclusivamente en landings públicas de captación (incl. `/{vertical}/lp/[slug]`), reservando `InitiateCheckout`/`Lead`/`Purchase` para pasos posteriores. Configura `cross_domain_bridge` (con escape IG/FB), `allow_on_internal_links=false`, `shared_event_id=true`.
@@ -169,7 +169,7 @@ Cuando existan archivos `/mnt/localstorage/{project}/dev/astrobranding_*.md`, le
 Redacta {u['targets']} dentro de {ws_dir} consumiendo `{ws_dir}/brand/brandbook.json`, `{ws_dir}/brand/DESIGN.md`, `{ws_dir}/strategy/seo_clusters.json` y `{ws_dir}/strategy/concatenation_matrix.json`.
 Criterios de redacción afirmativa:
 1) Sintetiza 1 arquetipo/mindset nítido en hero y subtítulos, destilando la estrategia de `seo_clusters.json`.
-2) **Hero Punch Budget (PB19 Módulo 2):** En páginas de entrada, redacta un `H1` directo de **6 a 14 palabras** (opcionalmente marcando 2–4 palabras para contraste tipográfico/itálico), subtítulo máximo **26 palabras**, **cero definiciones de siglas entre paréntesis dentro del H1**, y sitúa el bloque de Respuesta Directa (`PB06`) y desglose educativo **debajo** del primer pantallazo.
+2) **Hero Punch Budget & Identidad Autónoma (`PB19` Módulo 2):** Mantén aislamiento de marca en cada vertical (propio título `<title>` y cabecera sin heredar el nombre de la marca matriz) y redacta un `H1` directo de **6 a 14 palabras** sin anteponer prefijos redundantes de marca, subtítulo máximo **26 palabras**, **cero definiciones de siglas sin explicar primero en lenguaje llano**, separando prosa legible (`--brand-text-body`) de metadatos breves (`--brand-muted`) y situando `PB06` **debajo** del primer pantallazo.
 3) Presenta primero la disciplina humana comprensible antes de nombrar metodologías propias (`PB00`), y expresa cualquier protocolo interno en 1 frase afirmativa clara como el método de fondo que sustenta el trabajo del fundador y sus clientes.
 4) Redacta en español natural completo (tildes, ñ, ¿, ¡) enfocado en beneficios reales para el lector.
 Valida invariantes mecánicos en cada archivo público con `anti-slop-linter --brand "{project}" --vertical "{vertical}" --file <ruta>` y devuelve el resultado.""",
@@ -201,9 +201,9 @@ if should_run("phase_5_critic"):
     }
     critic = await agent(
         f"""Juez Adversario Ciego (solo lectura, mentalidad crítica senior): Audita con rigor técnico todos los artefactos de {ws_dir}:
-1. **Hero Punch Budget & Síntesis Editorial (`PB19` + `PB00`):** ¿El `H1` mide 6–14 palabras sin acrónimos entre paréntesis, el subtítulo ≤ 26 palabras, y el primer pantallazo demuestra el mecanismo o ancla humana arriba del fold mientras `PB06` queda debajo? ¿El visitante frío comprende de inmediato la disciplina real antes de cualquier nombre propio?
-2. **Oráculo Casa 7 + `PB02` + Oferta:** ¿La voz respira la psicología del Descendente/Avatar 360°, Código Simbólico y contraste CO1, respetando `InteractiveProofSpec` según el ángulo (`none` cuando aplica)?
-3. **Arte, Fuentes Reales & `DESIGN.md`:** ¿Existe `{ws_dir}/brand/DESIGN.md` con mundo visual propio (sin clonar URLs externas), contraste `WCAG >= 4.5:1`, tipografías reales vía `web_ready_bridge.fontsource_packages` sin fuentes fantasma ni defaults sobreusados, radios deliberados (sin `0px` arbitrario) y media `100% WebP/AVIF`?
+1. **Hero Punch Budget, Claridad e Identidad de Vertical (`PB19` + `PB00`):** ¿Cada vertical conserva encabezado y monograma propios sin heredar marca matriz ni repetir su nombre en el `H1`? ¿El `H1` mide 6–14 palabras sin acrónimos sin explicar, el subtítulo ≤ 26 palabras y evita calculadoras o jerga legal innecesaria?
+2. **Oráculo Casa 7 + `PB02` + Calificación Directa:** ¿La voz respira la psicología del Descendente/Avatar 360°, Código Simbólico y contraste CO1, respetando un mecanismo directo calibrado con `ad-library`?
+3. **Arte, Fotografía Real, Contraste & Cascada CSS:** ¿Existe `{ws_dir}/brand/DESIGN.md` con mundo visual propio, `--brand-text-body` (`>= 12:1` AAA, sin abusar de `--brand-muted` en prosa), reglas CSS elementales protegidas dentro de `@layer base`, tipografías reales `@fontsource-variable/*` e imágenes WebP/retratos adaptados coherentes al tema (cero escenas abstractas genéricas)?
 4. **SEO Técnico & Dual-Layer:** ¿Las landings orgánicas declaran `index, follow`, las dinámicas sin clúster propio `noindex, follow`, y `web/schema_graph.json` está completo?
 5. **Telemetría & Léxico:** ¿`ViewContent` dispara exclusivamente en landings públicas? ¿UTMs externos, `ref_code` y puente CAPI están íntegros y en español natural?
 Emite `APPROVED` o `NEEDS_REVISION` con brechas concretas y accionables.""",

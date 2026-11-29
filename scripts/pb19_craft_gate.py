@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 
-ENGINE_VERSION = "1.0"
+ENGINE_VERSION = "1.1"
 
 BANNED_AI_FONTS = (
     "inter",
@@ -153,10 +153,48 @@ def _check_fonts(root: Path, failures: List[Dict[str, str]], warnings: List[Dict
             })
 
 
+def _strip_at_layer_blocks(css_text: str) -> str:
+    """Returns CSS with top-level `@layer <name> { ... }` blocks removed."""
+    out: List[str] = []
+    i = 0
+    n = len(css_text)
+    for m in re.finditer(r"@layer\b[^{;]*\{", css_text):
+        if m.start() < i:
+            continue
+        out.append(css_text[i:m.start()])
+        depth = 1
+        j = m.end()
+        while j < n and depth > 0:
+            ch = css_text[j]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            j += 1
+        i = j
+    out.append(css_text[i:])
+    return "".join(out)
+
+
 def _check_ui_files(root: Path, failures: List[Dict[str, str]], warnings: List[Dict[str, str]]) -> None:
     files = _iter_src_files(root)
     has_describedby = False
     has_json_ld = False
+
+    styles_dir = root / "src" / "styles"
+    if styles_dir.is_dir():
+        for css_file in sorted(styles_dir.glob("*.css")):
+            css_txt = _read_text(css_file)
+            if '@import "tailwindcss"' in css_txt or "@import 'tailwindcss'" in css_txt:
+                unlayered = _strip_at_layer_blocks(css_txt)
+                # Ignore comments and @media/@keyframes wrappers while catching bare HTML element selectors
+                cleaned = re.sub(r"/\*.*?\*/", "", unlayered, flags=re.S)
+                if re.search(r"(?m)^\s*(?:html|body|h[1-6]|a|p)\b(?:\s*,\s*(?:html|body|h[1-6]|a|p)\b)*\s*\{", cleaned):
+                    failures.append({
+                        "rule": "no_unlayered_css_element_rules",
+                        "file": str(css_file.relative_to(root)),
+                        "detail": "Tailwind v4 unlayered element selectors (html/body/h1..h6/a/p) override @layer utilities; wrap them inside @layer base { ... }.",
+                    })
 
     for path in files:
         rel = str(path.relative_to(root))
@@ -206,6 +244,13 @@ def _check_ui_files(root: Path, failures: List[Dict[str, str]], warnings: List[D
                     "rule": "single_choreographed_moment",
                     "file": rel,
                     "detail": f"Found {focal_hits} data-reveal/data-motion-focal markers; PB19 allows at most 1 focal choreographed moment per page.",
+                })
+            muted_prose_hits = len(re.findall(r"<p\b[^>]*class=\"[^\"]*text-(?:xs|sm)[^\"]*text-\[var\(--brand-muted\)", txt))
+            if muted_prose_hits >= 4:
+                warnings.append({
+                    "rule": "muted_prose_overuse",
+                    "file": rel,
+                    "detail": f"Found {muted_prose_hits} <p> prose blocks using --brand-muted; reserve --brand-muted for metadata and use --brand-text-body (>=12:1 AAA) for readable body copy.",
                 })
 
         if "cookie" in path.name.lower() or "consent" in path.name.lower():
@@ -292,7 +337,7 @@ def run_self_tests() -> int:
         (troot / "PRODUCT.md").write_text("# PRODUCT\nReal truth.\n", encoding="utf-8")
         (troot / "DESIGN.md").write_text("# DESIGN\nRefusals: none. Viewports: 1440x900 and 390x844.\n", encoding="utf-8")
         (troot / "src" / "styles" / "theme.css").write_text(
-            ':root { --font-display: "Source Serif 4 Variable", serif; }\n@media (prefers-reduced-motion: reduce) {}\n',
+            '@import "tailwindcss";\n:root { --font-display: "Source Serif 4 Variable", serif; }\n@layer base { body { color: var(--brand-text-body); } }\n@media (prefers-reduced-motion: reduce) {}\n',
             encoding="utf-8",
         )
         (troot / "src" / "layouts" / "BaseLayout.astro").write_text(
@@ -314,17 +359,24 @@ def run_self_tests() -> int:
         assert clean_res["passed"], f"Expected clean fixture to pass, got: {clean_res}"
 
         # Introduce deliberate PB19 violations and verify detection
+        (troot / "src" / "styles" / "theme.css").write_text(
+            '@import "tailwindcss";\nbody { color: #999; }\n@media (prefers-reduced-motion: reduce) {}\n',
+            encoding="utf-8",
+        )
         (troot / "src" / "pages" / "index.astro").write_text(
             '<section data-reveal><span class="uppercase tracking-wider">Label</span><h1>Hi</h1>'
             '<div class="border shadow-xl transition-all bg-clip-text text-transparent">01</div></section>'
-            '<section data-reveal><span>01 /</span></section>',
+            '<section data-reveal><span>01 /</span></section>'
+            + "".join('<p class="text-sm text-[var(--brand-muted)]">Muted prose block.</p>' for _ in range(4)),
             encoding="utf-8",
         )
         bad_res = audit_repo(troot, strict=True)
         rules_hit = {f["rule"] for f in bad_res["failures"]}
+        warn_hit = {w["rule"] for w in bad_res["warnings"]}
         assert not bad_res["passed"]
-        for expected in ("no_transition_all", "no_gradient_text", "single_elevation_rule", "single_choreographed_moment", "no_uppercase_eyebrow"):
+        for expected in ("no_transition_all", "no_gradient_text", "single_elevation_rule", "single_choreographed_moment", "no_uppercase_eyebrow", "no_unlayered_css_element_rules"):
             assert expected in rules_hit, f"Expected rule {expected} in {rules_hit}"
+        assert "muted_prose_overuse" in warn_hit, f"Expected muted_prose_overuse warning in {warn_hit}"
 
     print(f"✅ PB19_CRAFT_GATE v{ENGINE_VERSION} SELF-TESTS PASSED")
     return 0
