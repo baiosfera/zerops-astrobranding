@@ -1,0 +1,119 @@
+"""
+web_craft.wf — Portable, Token-Frugal Multi-Brand Astro 5 SSR + PB19 + SEO-AEO-GEO + Ads-First Workflow (v1.0).
+Compiled via Antigravity `run_workflow`.
+Design goals:
+- Anti-convergence across sibling brands (0-token Python preflight extracts sibling visual worlds to forbid repetition).
+- Strict Playbook 19 compliance (PRODUCT.md -> DESIGN.md -> real @fontsource-variable/* or Envato SVG wordmark -> 0 generic templates).
+- Token economy: 0 LLM tokens for preflight and mechanical sensors; `pro` only for DESIGN.md visual-world architecture; `flash` for scoped execution.
+"""
+PLAYBOOKS_DIR = "/mnt/localstorage/knowledge_hub/02_PLAYBOOKS_MAESTROS"
+
+project = args["project"]
+vertical = args["vertical"]
+ws_dir = args["workspace_dir"].rstrip("/")
+web_root = args["web_root"].rstrip("/")
+envato_wordmark_url = args.get("envato_wordmark_url", "")
+preview_url = args.get("preview_url", "")
+run_browser_qa = args.get("run_browser_qa", True)
+
+# PHASE 1: Zero-Token Deterministic Preflight & Anti-Convergence Digest
+phase("Phase 1: Preflight Determinista SSoT & Anti-Convergencia (0 Tokens LLM)")
+import json
+from pathlib import Path
+
+ws_path = Path(ws_dir)
+dev_root = Path(f"/mnt/localstorage/{project}/dev")
+brand_dir = ws_path / "brand"
+web_dir = ws_path / "web"
+
+sibling_worlds = []
+workspaces_root = dev_root / "workspaces"
+if workspaces_root.is_dir():
+    for sib in sorted(workspaces_root.iterdir()):
+        if not sib.is_dir() or sib.name == vertical:
+            continue
+        sib_design = sib / "brand" / "DESIGN.md"
+        sib_chroma = sib / "brand" / "chroma_spec.json"
+        entry = {"vertical": sib.name}
+        if sib_chroma.is_file():
+            try:
+                cdata = json.loads(sib_chroma.read_text(encoding="utf-8"))
+                entry["selected_ecosystem_id"] = cdata.get("selected_ecosystem_id", "")
+            except (OSError, json.JSONDecodeError):
+                pass
+        if sib_design.is_file():
+            entry["design_excerpt"] = sib_design.read_text(encoding="utf-8")[:320]
+        if len(entry) > 1:
+            sibling_worlds.append(entry)
+
+brandbook_css = (brand_dir / "brandbook-theme.css").read_text(encoding="utf-8")[:3000] if (brand_dir / "brandbook-theme.css").is_file() else ""
+font_manifest = json.loads((brand_dir / "font_manifest.json").read_text(encoding="utf-8")) if (brand_dir / "font_manifest.json").is_file() else {}
+copy_spec = (web_dir / "copy_strings.es.json").read_text(encoding="utf-8")[:6000] if (web_dir / "copy_strings.es.json").is_file() else ""
+
+preflight_digest = {
+    "vertical": vertical,
+    "sibling_worlds_to_differentiate_from": sibling_worlds,
+    "fontsource_packages": font_manifest.get("web_ready_bridge", {}).get("fontsource_packages", []),
+    "brandbook_css_head": brandbook_css,
+    "copy_excerpt": copy_spec,
+}
+log("Phase 1 preflight digest compiled with", len(sibling_worlds), "sibling exclusion entries.")
+
+# PHASE 2: Visual World Contract (PRODUCT.md + DESIGN.md + Optional Envato SVG Wordmark + WebP Media)
+phase("Phase 2: Contrato Visual PB19 (PRODUCT.md + DESIGN.md + Assets)")
+contract_schema = {
+    "type": "object",
+    "required": ["visual_world_name", "surface_mode", "refusals", "files_written"],
+    "properties": {
+        "visual_world_name": {"type": "string"},
+        "surface_mode": {"type": "string"},
+        "refusals": {"type": "array", "items": {"type": "string"}},
+        "files_written": {"type": "array", "items": {"type": "string"}},
+    },
+}
+contract_res = await agent(
+    f"""Eres el Director de Arte PB19 para `{project}/{vertical}` en `{web_root}`.
+Lee solo los encabezados clave de `{PLAYBOOKS_DIR}/19_web_design_systems_craft_and_vibecoding.md` (Módulos 0, 1, 2, 3 y 7) y el digest precompilado (sin re-leer todo el workspace):
+{json.dumps(preflight_digest, ensure_ascii=False)}
+
+Tareas obligatorias:
+1. Escribe `{web_root}/PRODUCT.md` con verdad del producto, audiencia, modo de superficie (`Persuade` | `Operate` | `Read` | `Experience`) e invariantes de copy/telemetría.
+2. Compromete un mundo visual propio DISTINTO a `sibling_worlds_to_differentiate_from` y escribe `{web_root}/DESIGN.md` (y copia en `{ws_dir}/brand/DESIGN.md`) incluyendo: tokens OKLCH 3 capas, estrategia cromática, tipografías `@fontsource-variable/*` instaladas, diales (`VARIANCE`/`MOTION`/`DENSITY`), lista explícita de `refusals` (sin `transition-all`, sin `01/02/03`, sin eyebrows en mayúsculas, sin degradados de texto, sin borde+sombra pesada) y criterios verificables en `1440x900` y `390x844`.
+3. Si `{envato_wordmark_url}` no está vacío, genera el componente SVG vectorial `BrandWordmark.astro` usando `envato_font_preview.py` (`fetch_svg_preview` + `sanitize_inline_svg`) sin instalar fuentes fantasma.
+4. Genera o verifica imágenes WebP propias en `{web_root}/public/images/` y `og` (`1200x630`, `< 300 KB`) + suite de favicons de 5 capas.""",
+    schema=contract_schema,
+    role="PB19 Visual Contract Director",
+    model="pro",
+)
+log("Phase 2 DESIGN.md locked:", contract_res["visual_world_name"])
+
+# PHASE 3: Astro 5 SSR + SEO-AEO-GEO + Ads-First Implementation (Token-Economical Execution)
+phase("Phase 3: Implementación Astro 5 SSR + SEO-AEO-GEO + Ads-First")
+build_schema = {
+    "type": "object",
+    "required": ["routes_built", "seo_aeo_geo_ready", "ads_first_ready"],
+    "properties": {
+        "routes_built": {"type": "array", "items": {"type": "string"}},
+        "seo_aeo_geo_ready": {"type": "boolean"},
+        "ads_first_ready": {"type": "boolean"},
+    },
+}
+build_res = await agent(
+    f"""Implementa en `{web_root}` la superficie Astro 5 SSR para `{vertical}` siguiendo `{web_root}/PRODUCT.md`, `{web_root}/DESIGN.md`, `astro-web` y `seo-aeo-geo`:
+1. Usa exclusivamente tokens semánticos `--brand-*` de `brandbook-theme.css` (0 hex sueltos, 0 `indigo-*`, 0 `transition-all`).
+2. Respeta Hero Punch Budget (`H1` 6–14 palabras, subtítulo <= 26 palabras, prueba inmediata arriba del pliegue, bloque `PB06` debajo del pliegue) y como máximo 1 bloque `data-motion-focal` por página.
+3. En privacidad (`CookieConsent.astro`): botones 100 % simétricos y compactos sin tapar CTAs. En formularios asíncronos: 8 estados + `aria-busy`.
+4. `seo-aeo-geo`: `@graph` JSON-LD con `ImageObject`, `<link rel="describedby" href="/llms.txt" />`, `/llms.txt`, `/llms-full.txt`, `/robots.txt` host-aware (`noindex` en preview), `/sitemap.xml`, `og:image` `1200x630` y favicons 5 capas.
+5. `ads-first`: capa `/[vertical]/lp/[slug]` aislada (`noindex, follow` por defecto), cookie first-party `__attr_session` (`90d` sin fabricar UTMs) y endpoint `POST /api/v1/telemetry/capi` dormant-safe.""",
+    schema=build_schema,
+    role="Astro 5 SSR Builder",
+    model="flash",
+)
+log("Phase 3 routes built:", build_res["routes_built"])
+
+# PHASE 4: Zero-Token Mechanical Gates & Bounded QA
+phase("Phase 4: Compuerta Mecánica PB19 + Impeccable + Build/QA")
+gate_rc = await bash(f"pb19-craft-gate --root {web_root} --strict")
+impeccable_out = await bash(f"cd {web_root} && /var/www/.agents/skills/impeccable/scripts/impeccable detect --json src/pages src/components src/styles src/layouts")
+test_build = await bash(f"zcp run $(basename {web_root}) sh -c 'bun test && NODE_OPTIONS=\"--max-old-space-size=1024\" bun run build'")
+log("Phase 4 mechanical verification complete:", {"pb19": gate_rc, "impeccable": impeccable_out, "build": test_build, "preview_url": preview_url, "browser_qa": run_browser_qa})

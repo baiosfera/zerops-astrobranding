@@ -4,9 +4,9 @@ description: "Core operational invariants for agy 1.5.16 on Zerops ZCP."
 trigger: always_on
 metadata:
   author: "Baiosfera"
-  version: "10.1"
+  version: "10.2"
 ---
-# SUPREME DIRECTIVE (v10.1)
+# SUPREME DIRECTIVE (v10.2)
 
 Core operational contract for Antigravity CLI (`agy 1.5.16`) on `zcp`.
 
@@ -34,4 +34,9 @@ Core operational contract for Antigravity CLI (`agy 1.5.16`) on `zcp`.
 - **Semantic Anchoring (`PB00`)**: Introduce the recognizable human discipline or category before naming any proprietary brand term, and verify public copy with `anti-slop-linter` (mechanical invariants) plus Blind Critic review.
 
 ## 6. Vibecoding Visual-World & Craft Gate (`PB19`)
-- Commit an original visual world per brand (`PRODUCT.md` -> `impeccable concept-seed` -> `DESIGN.md`) without cloning external reference URLs or arbitrary `0px`/template defaults; enforce `Hero Punch Budget` (`6–14`-word H1, `<= 26`-word subtitle, above-the-fold proof), physically bundled `@fontsource-variable/*` fonts (`0` overused/phantom faces), lazy 60fps GSAP/Lenis motion, and physical verification via `impeccable detect` + desktop/mobile browser captures.
+- Commit an original visual world per brand (`PRODUCT.md` -> `impeccable concept-seed` -> `DESIGN.md`) without cloning external reference URLs or arbitrary `0px`/template defaults; enforce `Hero Punch Budget` (`6–14`-word H1, `<= 26`-word subtitle, above-the-fold proof), physically bundled `@fontsource-variable/*` fonts (`0` overused/phantom faces), lazy 60fps GSAP/Lenis motion, and physical verification via `pb19-craft-gate`, `impeccable detect` + desktop/mobile browser captures.
+
+## 7. Whole-Stack Ownership & CoHaLo Coherence
+- Audit and update the complete vertical slice of any modified capability in one coherent pass (executable scripts, CLI wrappers, `SKILL.md`, `references/*.md`, JSON schemas, and downstream callers), retiring superseded legacy documentation.
+- Maintain a single `ENGINE_VERSION` constant per platform script, enforce `sys.dont_write_bytecode = True`, and handle I/O or parsing failures with explicit warnings on `stderr` rather than silent catches.
+- Author skills in affirmative `cohalo` Positive Guidance (`SKILL.md <= 480` words) and distill user intent into domain-appropriate abstractions and neutral UI copy.

@@ -110,7 +110,7 @@ if should_run("phase_2_art_direction"):
 4. Diseña 3 ecosistemas cromáticos de alta convicción (estrategia cromática explícita: *Restrained*, *Committed*, *Full Palette* o *Drenched*; contraste de botón `WCAG >= 4.5:1`; neutros tintados en OKLCH; radios deliberados `12–16px` por defecto salvo mundo arquitectónico/brutalista `0px` justificado; elevación declarada una sola vez con borde sutil O sombra suave direccional) en `{ws_dir}/brand/art_direction_palettes.json`.
 5. Ejecuta: `orchesbrand --brand "{project}" --vertical "{vertical}" --project-dir "/mnt/localstorage/{project}/dev" --output-dir "{ws_dir}/brand" --palette-json "{ws_dir}/brand/art_direction_palettes.json" --preview-texts "<MARCA PUBLICA>,<MÉTODO>" {envato_flag} --audit`.
 6. Confirma que `font_manifest.json -> web_ready_bridge.fontsource_packages` resuelva únicamente familias `@fontsource-variable/*` reales no sobreusadas (cero `Plus Jakarta Sans`, `Space Grotesk`, `Inter`, `Fraunces`, `Instrument Serif`, `DM Sans`, `Outfit`, `Syne`) y escribe `{ws_dir}/brand/DESIGN.md` (bloque YAML con tokens exactos + racionalidad del mundo visual + refusals explícitos + criterios comprobables por viewport).
-Verifica `chroma_preview.html` y `previews/preview_gallery.html` antes de entregar para aprobación.""",
+Verifica `chroma_preview.html` y `previews/fontgen_preview.html` antes de entregar para aprobación.""",
         schema=art_schema,
         role="Art Director",
         model="pro",

@@ -1,22 +1,28 @@
 #!/usr/bin/env python3
 """
-orchesbrand — Sovereign Agnostic Brand Pipeline CLI (v4.5) for Zerops Astrobranding.
-100% Brand-Agnostic | Two-Stage Art-Direction Specs (chroma_spec.json / font_spec.json) -> Compilers v8.0/v7.0.
-Coordinates chroma_engine.py (v8.0), fontgen_engine.py (v7.0), envato_font_preview.py (v5.1), and brandbook CSS/JSON.
+orchesbrand — Sovereign Agnostic Brand Pipeline CLI (v4.6) for Zerops Astrobranding.
+100% Brand-Agnostic | Two-Stage Art-Direction Specs (chroma_spec.json / font_spec.json) -> Compilers v8.1/v7.1.
+Coordinates chroma_engine.py (v8.1), fontgen_engine.py (v7.0), envato_font_preview.py (v6.0), and brandbook CSS/JSON.
 """
 
 from __future__ import annotations
+
+import sys
+
+sys.dont_write_bytecode = True
 
 import argparse
 import json
 import os
 import re
 import subprocess
-import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+
+ENGINE_VERSION = "4.6"
 
 
 SCRIPTS_CANDIDATES = [
@@ -47,8 +53,8 @@ def find_project_dev_dir(project_name: Optional[str] = None) -> Optional[Path]:
             for ch in root.iterdir():
                 if ch.is_dir() and ch.name.lower() == pname.lower() and (ch / "dev").exists():
                     return ch / "dev"
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[orchesbrand] warning reading {vertical_json_path}: {exc}", file=sys.stderr)
     return None
 
 
@@ -71,8 +77,8 @@ def resolve_brief_and_brand(brand: Optional[str], project_dir: Optional[Path], v
                     slug_candidates.append(bs)
                 if umb:
                     slug_candidates.append(re.sub(r"[^a-zA-Z0-9_-]+", "", umb.split()[0]))
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"[orchesbrand] warning reading {eco_file}: {exc}", file=sys.stderr)
     if brand:
         clean_b = re.sub(r"[^a-zA-Z0-9_-]+", "", brand.strip())
         if clean_b and clean_b not in slug_candidates:
@@ -147,17 +153,17 @@ def merge_brandbook_non_destructive(
                 if isinstance(loaded, dict) and (len(loaded) > 3 or "brand_architecture" in loaded):
                     existing = loaded
                     break
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"[orchesbrand] warning reading {cand}: {exc}", file=sys.stderr)
         if cand and not existing and cand.is_file():
             try:
                 loaded = json.loads(cand.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict):
                     existing = loaded
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"[orchesbrand] warning reading {cand}: {exc}", file=sys.stderr)
 
-    # If existing came from legacy broken stub (< 4 keys and missing brand_architecture), pull umbrella core from project_dir
+    # Pull umbrella core from project_dir when brandbook stub lacks brand_architecture
     if project_dir and "brand_architecture" not in existing:
         umb = project_dir / "brandbook.json"
         if umb.is_file() and umb.resolve() != bb_path.resolve():
@@ -165,8 +171,8 @@ def merge_brandbook_non_destructive(
                 uload = json.loads(umb.read_text(encoding="utf-8"))
                 if isinstance(uload, dict) and "brand_architecture" in uload:
                     existing = deep_merge_non_destructive(uload, existing)
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"[orchesbrand] warning reading {umb}: {exc}", file=sys.stderr)
 
     chroma_file = target_dir / "chroma_manifest.json"
     font_file = target_dir / "font_manifest.json"
@@ -270,8 +276,8 @@ def merge_brandbook_non_destructive(
                 "target_avatar": vdata.get("target_avatar", {}),
                 "content_directives": vdata.get("content_directives", {}),
             }
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[orchesbrand] warning reading {vertical_json_path}: {exc}", file=sys.stderr)
 
     patch: Dict[str, Any] = {
         "metadata": {
@@ -329,23 +335,18 @@ def _resolve_preview_texts(
 ) -> str:
     if explicit_texts.strip():
         return explicit_texts.strip()
-    out: List[str] = []
     if vertical_json_path and vertical_json_path.is_file():
         try:
             vdata = json.loads(vertical_json_path.read_text(encoding="utf-8"))
             raw_disp = str(vdata.get("display_name") or "").strip()
             short_disp = re.split(r"\s*[—–\-|(]\s*", raw_disp)[0].strip()
             if short_disp:
-                out.append(short_disp.upper())
-        except Exception:
-            pass
+                return short_disp.upper()
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[orchesbrand] warning reading {vertical_json_path}: {exc}", file=sys.stderr)
     if vertical:
-        v_clean = vertical.replace("-", " ").upper()
-        if v_clean not in out:
-            out.append(v_clean)
-    if not out:
-        out.append(brand.upper())
-    return ",".join(out[:2])
+        return vertical.replace("-", " ").upper()
+    return brand.upper()
 
 
 def run_pipeline(
@@ -454,7 +455,7 @@ def run_pipeline(
         if (target_dir / "chroma_manifest.json").exists():
             cmd.extend(["--chroma", str(target_dir / "chroma_manifest.json")])
         subprocess.run(cmd, check=True)
-        results["generated"].append("previews/preview_gallery.html")
+        results["generated"].append("previews/fontgen_preview.html")
 
     if run_all or "brandbook" in phases:
         bb, css = merge_brandbook_non_destructive(target_dir, project_dir, brand, vertical, vertical_json_path=vertical_json_path)
@@ -495,7 +496,7 @@ def audit_target(target_dir: Path, phases: List[str]) -> Tuple[bool, List[str]]:
 
 
 def run_unit_tests() -> int:
-    print("Running orchesbrand v4.5 multi-vertical agnostic offline unit tests...")
+    print(f"Running orchesbrand v{ENGINE_VERSION} multi-vertical agnostic offline unit tests...")
     with tempfile.TemporaryDirectory(prefix="orchesbrand_v41_test_") as tmp:
         tp = Path(tmp)
         proj_dev = tp / "TestProjAlias" / "dev"
@@ -571,12 +572,12 @@ def run_unit_tests() -> int:
         assert "dtcg_tokens" in bb_noor["design_system"]
         assert "astro_web_ready" in bb_noor["design_system"]["typography"]
     assert not Path("/mnt/localstorage/TESTCORP").exists()
-    print("✅ ORCHESBRAND v4.5 UNIT TESTS PASSED (Two-Stage Spec + Opt-In Oráculo, sibling-disjoint fonts, PB19 DTCG + CLS=0 CSS, 0 phantom/slop)")
+    print(f"✅ ORCHESBRAND v{ENGINE_VERSION} UNIT TESTS PASSED (Two-Stage Spec + Opt-In Oráculo, sibling-disjoint fonts, PB19 DTCG + CLS=0 CSS, 0 phantom/slop)")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="orchesbrand", description="Sovereign Agnostic Brand Pipeline CLI (v4.5)")
+    parser = argparse.ArgumentParser(prog="orchesbrand", description=f"Sovereign Agnostic Brand Pipeline CLI (v{ENGINE_VERSION})")
     parser.add_argument("--brand", default=None, help="Umbrella brand slug (e.g. AURELIUS)")
     parser.add_argument("--vertical", default=None, help="Vertical slug inside workspaces/<vertical>/brand")
     parser.add_argument("--project-dir", type=Path, default=None, help="Project dev root (e.g. /mnt/localstorage/<Project>/dev)")

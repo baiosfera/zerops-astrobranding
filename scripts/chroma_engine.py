@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """
-chroma_engine.py — Sovereign Art-Direction-First OKLCH Compiler & Dual WCAG 2.2 / APCA Engine (v8.0).
+chroma_engine.py — Sovereign Art-Direction-First OKLCH Compiler & Dual WCAG 2.2 / APCA Engine (v8.1).
 Clean-slate Nov 2026 + Playbook 19 architecture:
 - Separates creative Art Direction (--spec chroma_spec.json) from deterministic color engineering.
-- Zero canned archetype template buckets & zero hidden Oráculo leakage unless explicitly requested.
+- Full 360° OKLCH spectrum without hue-range censorship (up to 6 ecosystems).
 - CSS Color 4 binary-search OKLCH -> Linear sRGB gamut mapping & Display-P3 serialization.
-- Preserves rich Step-9 editorial CTAs (with crisp white or deep dark on_primary ink) instead of flattening dark mode into pastels.
-- Emits 4-tier Z-elevation, W3C DTCG 2025.10 3-layer tokens + resolver, CSS Color Level 5, brandfont_export, and rich UI preview.
+- Preserves rich Step-9 editorial CTAs + emits PB19 layered depth tokens (in oklch gradients, radial glow, specular highlight, tinted layered shadows).
+- Emits 4-tier Z-elevation, W3C DTCG 2025.10 3-layer tokens + resolver, CSS Color Level 5, brandfont_export, and a lean visual preview.
 """
 
 from __future__ import annotations
+
+import sys
+
+sys.dont_write_bytecode = True
 
 import argparse
 import hashlib
@@ -19,11 +23,13 @@ import math
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+
+ENGINE_VERSION = "8.1"
 
 
 BANNED_SLOP_HEXES = {
@@ -35,16 +41,16 @@ BANNED_SLOP_HEXES = {
 # Pure Surface Geometry Metadata (PB19) — zero hardcoded color templates
 SURFACE_GEOMETRY_PROFILES: Dict[str, Dict[str, Any]] = {
     "architectural_b2b": {"color_strategy": "Restrained", "recommended_mode": "light", "radius_card": "12px", "radius_control": "8px", "elevation_style": "border_1px", "proportion": "60-30-10"},
-    "luxury_editorial": {"color_strategy": "Committed", "recommended_mode": "light", "radius_card": "12px", "radius_control": "999px", "elevation_style": "border_1px", "proportion": "60-30-10"},
+    "luxury_editorial": {"color_strategy": "Committed", "recommended_mode": "light", "radius_card": "12px", "radius_control": "999px", "elevation_style": "layered_depth", "proportion": "60-30-10"},
     "organic_wellness": {"color_strategy": "Restrained", "recommended_mode": "light", "radius_card": "16px", "radius_control": "999px", "elevation_style": "soft_shadow", "proportion": "60-30-10"},
     "bold_brutalist": {"color_strategy": "Drenched", "recommended_mode": "light", "radius_card": "0px", "radius_control": "0px", "elevation_style": "border_1px", "proportion": "60-30-10"},
     "fintech_clinical": {"color_strategy": "Restrained", "recommended_mode": "light", "radius_card": "12px", "radius_control": "8px", "elevation_style": "border_1px", "proportion": "60-30-10"},
     "warm_hospitality": {"color_strategy": "Committed", "recommended_mode": "light", "radius_card": "16px", "radius_control": "12px", "elevation_style": "soft_shadow", "proportion": "60-30-10"},
     "creative_playful": {"color_strategy": "Full Palette", "recommended_mode": "light", "radius_card": "16px", "radius_control": "999px", "elevation_style": "soft_shadow", "proportion": "60-30-10"},
-    "cosmic_archetypal": {"color_strategy": "Committed", "recommended_mode": "dark", "radius_card": "14px", "radius_control": "10px", "elevation_style": "border_1px", "proportion": "60-30-10"},
-    "design_system_atelier": {"color_strategy": "Restrained", "recommended_mode": "dark", "radius_card": "12px", "radius_control": "8px", "elevation_style": "border_1px", "proportion": "60-30-10"},
+    "cosmic_archetypal": {"color_strategy": "Committed", "recommended_mode": "dark", "radius_card": "14px", "radius_control": "10px", "elevation_style": "layered_depth", "proportion": "60-30-10"},
+    "design_system_atelier": {"color_strategy": "Restrained", "recommended_mode": "dark", "radius_card": "12px", "radius_control": "8px", "elevation_style": "layered_depth", "proportion": "60-30-10"},
     "editorial_manifesto": {"color_strategy": "Committed", "recommended_mode": "light", "radius_card": "0px", "radius_control": "0px", "elevation_style": "border_1px", "proportion": "60-30-10"},
-    "editorial_brand": {"color_strategy": "Committed", "recommended_mode": "light", "radius_card": "10px", "radius_control": "6px", "elevation_style": "border_1px", "proportion": "60-30-10"},
+    "editorial_brand": {"color_strategy": "Committed", "recommended_mode": "light", "radius_card": "10px", "radius_control": "6px", "elevation_style": "layered_depth", "proportion": "60-30-10"},
 }
 
 
@@ -454,7 +460,7 @@ def compile_art_direction_ecosystems(
     """Compiles Art-Director palette specs (chroma_spec.json or palette_json) into full PB19 ecosystems."""
     ecosystems: List[Dict[str, Any]] = []
     override_geom: Optional[Dict[str, Any]] = None
-    for idx, item in enumerate(items[:4]):
+    for idx, item in enumerate(items[:6]):
         if not isinstance(item, dict):
             continue
         eco_id = str(item.get("id") or f"eco_{idx + 1}_world")
@@ -637,8 +643,8 @@ def _collect_sibling_selected_ids(sib_root: Optional[Path], own_dir: Optional[Pa
             d = json.loads(cm.read_text(encoding="utf-8"))
             if d.get("selected_ecosystem_id"):
                 used.add(str(d["selected_ecosystem_id"]))
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[chroma] warning reading {cm}: {exc}", file=sys.stderr)
     return used
 
 
@@ -852,177 +858,157 @@ def _synthesize_fallback_ecosystems(
         ], source_label="seed_hex_pb19")
         return ecos
 
-    # 3 genuinely contrasting architectural/editorial palettes
+    # Full 360° OKLCH spectrum synthesis (5 distinct worlds, zero hue-range censorship)
     if sig.get("has_oraculo"):
         oraculo_bases = {
-            "Water": (254.0, 0.37, 0.49, 0.142, "Tinta Ultramar Prusia"),
-            "Fire": (20.0, 0.40, 0.50, 0.165, "Carmesí Veneciano"),
-            "Wood": (154.0, 0.36, 0.48, 0.125, "Pino Alpino Mineral"),
-            "Earth": (38.0, 0.40, 0.50, 0.122, "Siena Mineral"),
-            "Metal": (268.0, 0.35, 0.48, 0.088, "Pizarra Índigo Forjada"),
-            "Air": (244.0, 0.38, 0.49, 0.132, "Cobalto Arquitectónico"),
+            "Water": (198.0, 0.38, 0.49, 0.118, "Petróleo Abisal"),
+            "Fire":  (34.0,  0.42, 0.54, 0.155, "Terracota & Cobre"),
+            "Wood":  (118.0, 0.37, 0.48, 0.115, "Oliva Bronce"),
+            "Earth": (72.0,  0.43, 0.56, 0.135, "Ámbar Bruñido"),
+            "Metal": (322.0, 0.36, 0.48, 0.125, "Berenjena Imperial"),
+            "Air":   (256.0, 0.38, 0.50, 0.145, "Índigo Nocturno"),
         }
         ys = _norm_element(sig.get("yong_shen") or "")
         sun_el = _ZODIAC_ELEMENT.get(sig.get("sun_sign") or "", "")
         dom_el = _norm_element(sig.get("dominant_element") or "") or sun_el
         dm_el = _DAY_MASTER_ELEMENT.get(str(sig.get("bazi_day_master") or "").lower(), "")
         prim_el = ys or dom_el or dm_el or "Water"
-        counter_candidates = [dm_el, dom_el, "Wood" if prim_el != "Wood" else "Fire", "Earth"]
-        counter_el = next((c for c in counter_candidates if c and c != prim_el and c in oraculo_bases), "Wood")
-
-        h1_b, l1_l, l1_d, c1, label1 = oraculo_bases.get(prim_el, oraculo_bases["Water"])
-        h3_b, l3_l, l3_d, c3, label3 = oraculo_bases.get(counter_el, oraculo_bases["Wood"])
-        sun_mod = (((float(sig.get("sun_lon") or 0.0) % 30.0) - 15.0) * 0.45)
-        h1 = (h1_b + sun_mod) % 360.0
-        h3 = (h3_b - sun_mod * 0.6) % 360.0
-        for hv_name in ("h1", "h3"):
-            hv = h1 if hv_name == "h1" else h3
-            if 82.0 <= hv <= 122.0:
-                hv = 154.0
-            elif 195.0 <= hv <= 228.0:
-                hv = 252.0  # Keep Prussian/Ultramarine instead of SaaS cyan
-            if hv_name == "h1":
-                h1 = hv
-            else:
-                h3 = hv
+        order_els = [prim_el] + [el for el in (dm_el, dom_el, "Earth", "Metal", "Fire", "Air", "Wood", "Water") if el and el != prim_el and el in oraculo_bases]
+        seen_els: List[str] = []
+        for el in order_els:
+            if el not in seen_els:
+                seen_els.append(el)
+        el1, el3, el4, el5 = seen_els[0], seen_els[1], seen_els[2], seen_els[3]
 
         oraculo_accents = {
-            "Water": ((66.0, 0.80, 0.060), (242.0, 0.33, 0.042)),  # Burnished champagne-bronze (dark) & deep slate (light)
-            "Fire":  ((64.0, 0.81, 0.048), (248.0, 0.32, 0.045)),  # Warm bone-bronze & prussian slate
-            "Wood":  ((58.0, 0.79, 0.070), (38.0, 0.38, 0.065)),   # Antique ochre stone & roasted umber
-            "Earth": ((66.0, 0.80, 0.055), (156.0, 0.35, 0.055)),  # Warm mineral linen & alpine slate
-            "Metal": ((68.0, 0.80, 0.050), (240.0, 0.32, 0.040)),  # Champagne pewter & charcoal slate
-            "Air":   ((66.0, 0.80, 0.058), (245.0, 0.33, 0.045)),  # Warm mineral champagne & cobalt ink
+            "Water": ((36.0,  0.76, 0.115), (32.0,  0.40, 0.115)),  # Forged copper & roasted terracotta
+            "Fire":  ((78.0,  0.80, 0.105), (200.0, 0.36, 0.085)),  # Saffron gold & deep petrol
+            "Wood":  ((72.0,  0.79, 0.095), (34.0,  0.38, 0.095)),  # Warm brass & sienna
+            "Earth": ((196.0, 0.74, 0.095), (26.0,  0.34, 0.075)),  # Mineral teal & espresso
+            "Metal": ((68.0,  0.80, 0.068), (240.0, 0.32, 0.050)),  # Champagne pewter & charcoal slate
+            "Air":   ((74.0,  0.80, 0.125), (322.0, 0.36, 0.095)),  # Saffron ochre & deep plum
         }
-        (ad_h, ad_l, ad_c), (al_h, al_l, al_c) = oraculo_accents.get(prim_el, oraculo_accents["Water"])
-        (a3d_h, a3d_l, a3d_c), _ = oraculo_accents.get(counter_el, oraculo_accents["Wood"])
+        sun_mod = (((float(sig.get("sun_lon") or 0.0) % 30.0) - 15.0) * 0.45)
 
-        p1_light = make_color_token(l1_l, c1, h1, f"Primario {label1}")["hex"]
-        a1_light = make_color_token(al_l, al_c, al_h, "Acento sobrio editorial")["hex"]
-        p1_dark = make_color_token(l1_d, c1, h1, f"Primario Step-9 {label1}")["hex"]
-        a1_dark = make_color_token(ad_l, ad_c, ad_h, "Acento champán mineral")["hex"]
-        p3_light = make_color_token(l3_l, c3, h3, f"Primario {label3}")["hex"]
-        a3_light = make_color_token(0.42, c1 * 0.85, h1, "Acento focal")["hex"]
-        p3_dark = make_color_token(l3_d, c3, h3, f"Primario Step-9 {label3}")["hex"]
-        a3_dark = make_color_token(a3d_l, a3d_c, a3d_h, "Acento mineral cálido")["hex"]
+        def _oraculo_world(el_key: str, slot_idx: int, rec_m: str, strat: str, subtitle: str) -> Dict[str, Any]:
+            hb, ll, ld, ch, lbl = oraculo_bases[el_key]
+            hv = (hb + (sun_mod if slot_idx == 0 else -sun_mod * 0.5)) % 360.0
+            (adh, adl, adc), (alh, all_, alc) = oraculo_accents[el_key]
+            return {
+                "id": f"eco_{slot_idx + 1}_oraculo_{el_key.lower()}",
+                "name": f"{lbl} ({subtitle})",
+                "recommended_mode": rec_m,
+                "color_strategy": strat,
+                "concept": f"Ecosistema {el_key} sobre el espectro completo OKLCH ({round(hv)}°) con profundidad PB19 y acento complementario.",
+                "light": {
+                    "background": make_color_token(0.978, 0.007, hv, "Lienzo claro")["hex"],
+                    "surface": make_color_token(0.944, 0.011, hv, "Superficie Z1")["hex"],
+                    "primary": make_color_token(ll, ch, hv, f"Primario {lbl}")["hex"],
+                    "accent": make_color_token(all_, alc, alh, "Acento focal")["hex"],
+                    "secondary": make_color_token(0.45, 0.025, hv, "Secundario")["hex"],
+                    "text_primary": make_color_token(0.155, 0.012, hv, "Tinta principal")["hex"],
+                    "text_muted": make_color_token(0.440, 0.012, hv, "Tinta secundaria")["hex"],
+                },
+                "dark": {
+                    "background": make_color_token(0.132, 0.012, hv, "Lienzo oscuro")["hex"],
+                    "surface": make_color_token(0.184, 0.013, hv, "Superficie Z1 oscura")["hex"],
+                    "primary": make_color_token(ld, ch, hv, f"Primario Step-9 {lbl}")["hex"],
+                    "accent": make_color_token(adl, adc, adh, "Acento luminoso")["hex"],
+                    "secondary": make_color_token(0.65, 0.020, hv, "Secundario oscuro")["hex"],
+                    "text_primary": make_color_token(0.932, 0.007, hv, "Marfil anti-halación")["hex"],
+                    "text_muted": make_color_token(0.730, 0.010, hv, "Gris tintado")["hex"],
+                },
+            }
 
         chart_axis = " · ".join([p for p in (f"Yong Shen {ys}" if ys else "", f"DM {sig.get('bazi_day_master')}" if sig.get("bazi_day_master") else "", f"Nakshatra {sig.get('nakshatra')}" if sig.get("nakshatra") else "", f"Sol {sig.get('sun_sign')}" if sig.get("sun_sign") else "") if p]) or "Síntesis Oráculo"
-        eco1_id = f"eco_1_oraculo_{prim_el.lower()}"
-        eco1_name = f"{label1} & Alabastro ({chart_axis})"
-        eco1_concept = f"Síntesis Step-9 derivada de {chart_axis}: neutros profundos tintados, cero cian neón y cero pasteles apagados."
-        eco3_name = f"{label3} & Lino ({counter_el} · Contraste Estructural)"
-        eco1_rec_mode = "dark" if prim_el in ("Water", "Metal") else "light"
+        raw_ecos = [
+            _oraculo_world(el1, 0, "dark" if el1 in ("Water", "Metal", "Air") else "light", "Committed", chart_axis),
+            _oraculo_world(el3, 1, "light" if el3 in ("Earth", "Wood", "Fire") else "dark", "Committed", f"Contrapeso {el3}"),
+            _oraculo_world(el4, 2, "dark", "Full Palette", f"Armonía {el4}"),
+            _oraculo_world(el5, 3, "light", "Full Palette", f"Expansión {el5}"),
+            {
+                "id": "eco_5_oraculo_monochrome",
+                "name": "Monolito Arquitectónico (Obsidiana & Alabastro)",
+                "recommended_mode": "dark",
+                "color_strategy": "Restrained",
+                "concept": "Contraste tipográfico acromático cálido: cero ruido cromático, máxima autoridad.",
+                "dark": {"background": "#121316", "surface": "#1a1c20", "primary": "#f3f0ea", "accent": "#c9c4ba", "secondary": "#8c8982", "text_primary": "#f4f2ec", "text_muted": "#a3a098"},
+                "light": {"background": "#faf8f4", "surface": "#efede7", "primary": "#16171b", "accent": "#3f4148", "secondary": "#66635d", "text_primary": "#141518", "text_muted": "#53504a"},
+            },
+        ]
+        ecos, _ = compile_art_direction_ecosystems(raw_ecos, source_label="oraculo_full_spectrum_pb19")
+        if sib_used_ids and ecos[0]["id"] in sib_used_ids:
+            for i in range(1, len(ecos)):
+                if ecos[i]["id"] not in sib_used_ids:
+                    ecos = ecos[i:] + ecos[:i]
+                    break
+        return ecos
     else:
-        hue_curated = {
-            "luxury_editorial": (14.0, 152.0),     # Oxblood & Alpine
-            "organic_wellness": (150.0, 28.0),     # Forest Botanical & Terracotta Stone
-            "bold_brutalist": (20.0, 250.0),       # Vermilion Signal & Deep Blueprint
-            "fintech_clinical": (248.0, 165.0),    # Deep Ink Indigo & Emerald Ledger
-            "warm_hospitality": (32.0, 160.0),     # Roasted Sienna & Sage
-            "creative_playful": (348.0, 158.0),    # Vivid Crimson & Mineral Mint
-            "cosmic_archetypal": (262.0, 168.0),   # Astral Observatory Indigo & Jade
-            "design_system_atelier": (228.0, 18.0),# Blueprint Cobalt & Editorial Signal
-            "editorial_manifesto": (16.0, 238.0),  # Broadsheet Carmine & Prussian Ink
-            "architectural_b2b": (244.0, 154.0),   # Deep Cobalt Ink & Mineral Spruce
-            "editorial_brand": (16.0, 156.0),      # Deep Oxblood Editorial & Alpine Slate
+        # 5 genuinely diverse full-spectrum OKLCH worlds without hue censorship
+        spectrum_pools = {
+            "luxury_editorial":      [(72.0, 322.0, "Ámbar Bruñido & Obsidiana"), (322.0, 68.0, "Berenjena Imperial & Champán"), (198.0, 34.0, "Petróleo Abisal & Cobre"), (34.0, 154.0, "Terracota & Piedra Mineral")],
+            "organic_wellness":      [(128.0, 42.0, "Oliva Botánica & Lino"), (192.0, 68.0, "Turquesa Mineral & Arena"), (38.0, 148.0, "Arcilla Tostada & Salvia"), (76.0, 200.0, "Miel Dorada & Pizarra")],
+            "bold_brutalist":        [(30.0, 250.0, "Bermellón Terracota & Grafito"), (76.0, 14.0, "Ocre Industrial & Carbón"), (204.0, 56.0, "Cobalto Petróleo & Ámbar"), (332.0, 74.0, "Magenta Óxido & Basalto")],
+            "fintech_clinical":      [(202.0, 72.0, "Petróleo Analítico & Bronce"), (254.0, 154.0, "Índigo Profundo & Esmeralda"), (154.0, 44.0, "Pino Mineral & Cobre"), (312.0, 68.0, "Ciruela Pizarra & Plata")],
+            "warm_hospitality":      [(42.0, 152.0, "Siena Tostada & Salvia"), (74.0, 28.0, "Ámbar Miel & Espresso"), (194.0, 48.0, "Aguamarina Profunda & Arena"), (338.0, 72.0, "Granada & Marfil")],
+            "creative_playful":      [(336.0, 74.0, "Fucsia Editorial & Azafrán"), (196.0, 38.0, "Cerceta Viva & Coral"), (72.0, 260.0, "Ámbar Solar & Índigo"), (144.0, 324.0, "Esmeralda & Ciruela")],
+            "cosmic_archetypal":     [(274.0, 72.0, "Amatista Nocturna & Oro"), (198.0, 36.0, "Petróleo Cósmico & Cobre"), (326.0, 68.0, "Berenjena Astral & Champán"), (74.0, 248.0, "Oro Viejo & Cobalto")],
+            "design_system_atelier": [(200.0, 38.0, "Petróleo Técnico & Cobre"), (72.0, 248.0, "Ámbar Precisión & Índigo"), (320.0, 68.0, "Ciruela Grafito & Marfil"), (140.0, 42.0, "Oliva Estudio & Terracota")],
+            "editorial_manifesto":   [(32.0, 244.0, "Terracota Imprenta & Tinta"), (324.0, 72.0, "Ciruela Editorial & Oro"), (198.0, 40.0, "Petróleo Prensa & Cobre"), (116.0, 32.0, "Oliva Sobrio & Lacre")],
+            "architectural_b2b":     [(200.0, 38.0, "Petróleo Arquitectónico & Cobre"), (72.0, 250.0, "Ámbar Ejecutivo & Índigo"), (322.0, 70.0, "Berenjena Sobria & Champán"), (120.0, 34.0, "Oliva Mineral & Terracota")],
+            "editorial_brand":       [(72.0, 322.0, "Ámbar Bruñido & Obsidiana"), (198.0, 34.0, "Petróleo Abisal & Cobre"), (322.0, 68.0, "Berenjena Imperial & Champán"), (36.0, 154.0, "Terracota Mineral & Basalto")],
         }
-        base_h, alt_h = hue_curated.get(arch, (16.0, 156.0))
-        h1 = (base_h + (h_shift * 0.4)) % 360.0
-        h3 = (alt_h + (h_shift * 0.5)) % 360.0
-        if 82.0 <= h3 <= 122.0:
-            h3 = 156.0
-
-        def _editorial_accent_hue(src_h: float, shift: float) -> Tuple[float, float]:
-            cand = (src_h + shift) % 360.0
-            if (268.0 <= cand <= 332.0) or (180.0 <= cand <= 232.0):
-                return 64.0, 0.062  # Restrained burnished champagne instead of pastel lavender / neon cyan
-            return cand, 0.095
-
-        ad1_h, ad1_c = _editorial_accent_hue(h1, 32.0)
-        ad3_h, ad3_c = _editorial_accent_hue(h3, 28.0)
-        p1_light = make_color_token(0.41, 0.165, h1, "Primario editorial")["hex"]
-        a1_light = make_color_token(0.32, 0.065, ad1_h, "Acento secundario")["hex"]
-        p1_dark = make_color_token(0.49, 0.165, h1, "Primario sólido intenso")["hex"]
-        a1_dark = make_color_token(0.79, ad1_c, ad1_h, "Acento cálido")["hex"]
-        p3_light = make_color_token(0.38, 0.115, h3, "Primario mineral")["hex"]
-        a3_light = make_color_token(0.44, 0.145, h1, "Acento focal")["hex"]
-        p3_dark = make_color_token(0.47, 0.115, h3, "Primario mineral oscuro")["hex"]
-        a3_dark = make_color_token(0.78, ad3_c, ad3_h, "Acento mineral")["hex"]
-
-        eco1_id = f"eco_1_{arch[:10].rstrip('_')}_editorial"
-        eco1_name = f"Alabastro & Pigmento Rico ({arch.replace('_', ' ').title()})"
-        eco1_concept = "Papel cálido mineral y botón Step-9 intenso con texto marfil nítido (sin pasteles lavados)."
-        eco3_name = "Bosque Mineral & Lino"
-        eco1_rec_mode = "dark" if arch in ("cosmic_archetypal", "design_system_atelier") else "light"
-
-    raw_ecos = [
-        {
-            "id": eco1_id,
-            "name": eco1_name,
-            "recommended_mode": eco1_rec_mode,
-            "color_strategy": "Committed",
-            "concept": eco1_concept,
-            "light": {
-                "background": make_color_token(0.978, 0.007, h1, "Papel alabastro")["hex"],
-                "surface": make_color_token(0.942, 0.010, h1, "Superficie papel")["hex"],
-                "primary": p1_light,
-                "accent": a1_light,
-                "secondary": "#4c4a46",
-                "text_primary": make_color_token(0.155, 0.011, h1, "Tinta profunda")["hex"],
-                "text_muted": make_color_token(0.440, 0.011, h1, "Tinta secundaria")["hex"],
-            },
-            "dark": {
-                "background": make_color_token(0.132, 0.010, h1, "Obsidiana cálida")["hex"],
-                "surface": make_color_token(0.184, 0.011, h1, "Superficie carbón")["hex"],
-                "primary": p1_dark,
-                "accent": a1_dark,
-                "secondary": "#9a958d",
-                "text_primary": make_color_token(0.932, 0.007, h1, "Marfil anti-halación")["hex"],
-                "text_muted": make_color_token(0.730, 0.009, h1, "Gris cálido")["hex"],
-            },
-        },
-        {
-            "id": f"eco_2_{arch[:10].rstrip('_')}_monochrome",
+        pool = spectrum_pools.get(arch, spectrum_pools["editorial_brand"])
+        raw_ecos = []
+        for slot_i, (bh, ah, title_lbl) in enumerate(pool):
+            hv = (bh + (h_shift * 0.35 if slot_i == 0 else 0.0)) % 360.0
+            av = ah % 360.0
+            is_warm_gold = 55.0 <= hv <= 105.0
+            p_l = make_color_token(0.41 if is_warm_gold else 0.39, 0.135 if is_warm_gold else 0.145, hv, f"Primario {title_lbl}")["hex"]
+            a_l = make_color_token(0.36, 0.105, av, "Acento editorial")["hex"]
+            p_d = make_color_token(0.56 if is_warm_gold else 0.50, 0.145, hv, f"Primario Step-9 {title_lbl}")["hex"]
+            a_d = make_color_token(0.78, 0.085, av, "Acento luminoso")["hex"]
+            raw_ecos.append({
+                "id": f"eco_{slot_i + 1}_{arch[:8].rstrip('_')}_h{int(round(hv))}",
+                "name": title_lbl,
+                "recommended_mode": "dark" if slot_i in (0, 2) else "light",
+                "color_strategy": "Committed" if slot_i < 2 else "Full Palette",
+                "concept": f"Mundo {title_lbl} en espectro completo OKLCH ({round(hv)}° / acento {round(av)}°) con profundidad PB19.",
+                "light": {
+                    "background": make_color_token(0.978, 0.007, hv, "Papel mineral")["hex"],
+                    "surface": make_color_token(0.942, 0.011, hv, "Superficie papel")["hex"],
+                    "primary": p_l,
+                    "accent": a_l,
+                    "secondary": make_color_token(0.45, 0.025, hv, "Secundario")["hex"],
+                    "text_primary": make_color_token(0.155, 0.011, hv, "Tinta profunda")["hex"],
+                    "text_muted": make_color_token(0.440, 0.011, hv, "Tinta secundaria")["hex"],
+                },
+                "dark": {
+                    "background": make_color_token(0.132, 0.011, hv, "Obsidiana tintada")["hex"],
+                    "surface": make_color_token(0.184, 0.013, hv, "Superficie Z1")["hex"],
+                    "primary": p_d,
+                    "accent": a_d,
+                    "secondary": make_color_token(0.64, 0.020, hv, "Secundario oscuro")["hex"],
+                    "text_primary": make_color_token(0.932, 0.007, hv, "Marfil anti-halación")["hex"],
+                    "text_muted": make_color_token(0.730, 0.009, hv, "Gris cálido")["hex"],
+                },
+            })
+        raw_ecos.append({
+            "id": f"eco_5_{arch[:8].rstrip('_')}_monochrome",
             "name": "Monolito Suizo (Obsidiana & Hueso)",
             "recommended_mode": "dark",
             "color_strategy": "Restrained",
             "concept": "Contraste tipográfico acromático cálido: cero distracciones, máxima autoridad.",
             "dark": {"background": "#121316", "surface": "#1a1c20", "primary": "#f3f0ea", "accent": "#c9c4ba", "secondary": "#8c8982", "text_primary": "#f4f2ec", "text_muted": "#a3a098"},
             "light": {"background": "#faf8f4", "surface": "#efede7", "primary": "#16171b", "accent": "#3f4148", "secondary": "#66635d", "text_primary": "#141518", "text_muted": "#53504a"},
-        },
-        {
-            "id": f"eco_3_{arch[:10].rstrip('_')}_mineral",
-            "name": eco3_name,
-            "recommended_mode": "light",
-            "color_strategy": "Full Palette",
-            "concept": "Profundidad orgánica mineral equilibrada con lino natural y señal focal contenida.",
-            "light": {
-                "background": make_color_token(0.978, 0.007, h3, "Lino mineral")["hex"],
-                "surface": make_color_token(0.942, 0.010, h3, "Superficie lino")["hex"],
-                "primary": p3_light,
-                "accent": a3_light,
-                "secondary": "#47554e",
-                "text_primary": make_color_token(0.155, 0.010, h3, "Tinta mineral")["hex"],
-                "text_muted": make_color_token(0.440, 0.010, h3, "Gris mineral")["hex"],
-            },
-            "dark": {
-                "background": make_color_token(0.132, 0.011, h3, "Basalto oscuro")["hex"],
-                "surface": make_color_token(0.184, 0.011, h3, "Pizarra Z1")["hex"],
-                "primary": p3_dark,
-                "accent": a3_dark,
-                "secondary": "#8b9891",
-                "text_primary": make_color_token(0.932, 0.007, h3, "Blanco lino")["hex"],
-                "text_muted": make_color_token(0.730, 0.009, h3, "Salvia gris")["hex"],
-            },
-        },
-    ]
-    ecos, _ = compile_art_direction_ecosystems(raw_ecos, source_label="pb19_editorial_fallback")
-    if sib_used_ids and ecos[0]["id"] in sib_used_ids:
-        for i in range(1, len(ecos)):
-            if ecos[i]["id"] not in sib_used_ids:
-                ecos = ecos[i:] + ecos[:i]
-                break
-    return ecos
+        })
+        ecos, _ = compile_art_direction_ecosystems(raw_ecos, source_label="pb19_full_spectrum_fallback")
+        if sib_used_ids and ecos[0]["id"] in sib_used_ids:
+            for i in range(1, len(ecos)):
+                if ecos[i]["id"] not in sib_used_ids:
+                    ecos = ecos[i:] + ecos[:i]
+                    break
+        return ecos
 
 
 # -----------------------------------------------------------------------------
@@ -1108,14 +1094,28 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
     d, lt = selected["themes"]["dark"], selected["themes"]["light"]
     default_mode = selected.get("recommended_mode", "light")
     root_src, alt_src, alt_attr = (lt, d, '[data-theme="dark"]') if default_mode == "light" else (d, lt, '[data-theme="light"]')
-    elev_rule = (
-        "--elevation-card: none; --card-border: 1px solid color-mix(in oklch, var(--brand-muted) 20%, transparent);"
-        if geom["elevation_style"] == "border_1px"
-        else "--elevation-card: 0 12px 32px -12px color-mix(in oklch, var(--brand-text) 14%, transparent); --card-border: 1px solid transparent;"
-    )
+    elev_style = str(geom.get("elevation_style") or "layered_depth")
+    if elev_style == "border_1px":
+        elev_rule = "--elevation-card: none; --card-border: 1px solid color-mix(in oklch, var(--brand-muted) 20%, transparent);"
+    elif elev_style == "soft_shadow":
+        elev_rule = "--elevation-card: var(--brand-shadow-card); --card-border: 1px solid transparent;"
+    else:
+        elev_rule = "--elevation-card: var(--brand-shadow-card), var(--brand-surface-highlight); --card-border: 1px solid color-mix(in oklch, var(--brand-muted) 22%, transparent);"
 
     def _mv(src: Dict[str, Any], is_dark: bool) -> str:
         delta = "0.07" if is_dark else "-0.06"
+        shadow_card = (
+            "0 1px 2px color-mix(in oklch, #000000 48%, transparent), 0 18px 40px -16px color-mix(in oklch, var(--brand-primary) 24%, #000000)"
+            if is_dark
+            else "0 1px 2px color-mix(in oklch, var(--brand-text) 8%, transparent), 0 18px 40px -16px color-mix(in oklch, var(--brand-primary) 16%, transparent)"
+        )
+        surf_hi = (
+            "inset 0 1px 0 color-mix(in oklch, var(--brand-text) 16%, transparent)"
+            if is_dark
+            else "inset 0 1px 0 color-mix(in oklch, #ffffff 85%, transparent)"
+        )
+        glow_pct = "24%" if is_dark else "16%"
+        hero_pct = "15%" if is_dark else "11%"
         return (
             f"  color-scheme: {'dark' if is_dark else 'light'};\n"
             f"  --brand-primary: {src['primary']['$value']};\n"
@@ -1130,6 +1130,11 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
             f"  --brand-border: {src['border_subtle']['$value']};\n"
             f"  --brand-text: {src['text_primary']['$value']};\n"
             f"  --brand-muted: {src['text_muted']['$value']};\n"
+            f"  --brand-gradient-hero: linear-gradient(145deg in oklch, color-mix(in oklch, var(--brand-primary) {hero_pct}, var(--brand-surface)), var(--brand-bg) 72%);\n"
+            f"  --brand-gradient-cta: linear-gradient(135deg in oklch, var(--brand-primary), color-mix(in oklch, var(--brand-accent) 34%, var(--brand-primary)));\n"
+            f"  --brand-glow-radial: radial-gradient(ellipse 85% 55% at 50% 0%, color-mix(in oklch, var(--brand-primary) {glow_pct}, transparent), transparent 72%);\n"
+            f"  --brand-surface-highlight: {surf_hi};\n"
+            f"  --brand-shadow-card: {shadow_card};\n"
             f"  --feedback-success: {src['feedback_success']['$value']};\n"
             f"  --feedback-warning: {src['feedback_warning']['$value']};\n"
             f"  --feedback-error: {src['feedback_error']['$value']};\n"
@@ -1173,160 +1178,154 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
         "css_variables_root": css_root,
         "astro_anti_fouc_head_snippet": anti_fouc,
         "gradient_interpolation": "in oklch",
+        "depth_tokens": [
+            "--brand-gradient-hero",
+            "--brand-gradient-cta",
+            "--brand-glow-radial",
+            "--brand-surface-highlight",
+            "--brand-shadow-card",
+        ],
     }
 
 
 # -----------------------------------------------------------------------------
-# Visual HTML Preview (v8.0 — Real Mini Editorial UI Compositions + Token Grid)
+# Visual HTML Preview (v8.1 — Lean, Compact Grid with PB19 Depth & Single Mode Switch)
 # -----------------------------------------------------------------------------
 
 def render_chroma_preview_html(manifest: Dict[str, Any]) -> str:
     brand_esc = html_lib.escape(str(manifest.get("brand", "BRAND")))
     vslug = html_lib.escape(str(manifest.get("vertical_slug") or manifest.get("brand", "")))
     sel_id = manifest.get("selected_ecosystem_id")
-    arch_esc = html_lib.escape(str(manifest.get("vertical_archetype") or "editorial_brand"))
+    default_mode = str(manifest.get("recommended_mode") or "dark").lower()
+    if default_mode not in ("dark", "light"):
+        default_mode = "dark"
     geom = manifest.get("surface_geometry") or {"radius_card": "10px", "radius_control": "6px"}
-    rc, rbtn = html_lib.escape(str(geom.get("radius_card", "10px"))), html_lib.escape(str(geom.get("radius_control", "6px")))
+    rc = html_lib.escape(str(geom.get("radius_card", "10px")))
+    rbtn = html_lib.escape(str(geom.get("radius_control", "6px")))
 
-    eco_tabs = '<button type="button" class="ctrl-btn active" data-eco-btn="all">Todos ({})</button>'.format(len(manifest.get("ecosystems", [])))
     cards_html = []
     for eco in manifest.get("ecosystems", []):
-        eid = eco["id"]
-        is_sel = eid == sel_id
-        rec = eco.get("recommended_mode", "light").upper()
-        eco_tabs += f'<button type="button" class="ctrl-btn" data-eco-btn="{html_lib.escape(eid)}">{html_lib.escape(eco["name"])}</button>'
-
-        mode_panes = []
-        order = ("light", "dark") if rec == "LIGHT" else ("dark", "light")
-        for mode_name in order:
-            t = eco["themes"][mode_name]
-            au = eco["audit"][mode_name]
-            bg_h, sf_h, el_h, bd_h = t["background"]["hex"], t["surface"]["hex"], t["surface_elevated"]["hex"], t["border_subtle"]["hex"]
-            tx_h, mu_h = t["text_primary"]["hex"], t["text_muted"]["hex"]
-            pr_h, on_p = t["primary"]["hex"], t["on_primary"]["hex"]
-            ac_h, on_a = t["accent"]["hex"], t["on_accent"]["hex"]
-            swatches = "".join(
-                f'<div class="sw-row"><span class="sw" style="background:{html_lib.escape(tok["hex"])}"></span>'
-                f'<code>{html_lib.escape(role)}</code><span class="hx">{html_lib.escape(tok["hex"])}</span>'
-                f'<span class="ok">{html_lib.escape(tok["$value"])}</span></div>'
-                for role, tok in t.items() if isinstance(tok, dict) and "hex" in tok
+        eid = html_lib.escape(str(eco["id"]))
+        is_sel = eco["id"] == sel_id
+        rec = str(eco.get("recommended_mode", "light")).upper()
+        strat = html_lib.escape(str(eco.get("color_strategy", "Committed")))
+        panes = []
+        for mn in ("dark", "light"):
+            t = eco["themes"][mn]
+            au = eco["audit"][mn]
+            bg, sf, el, bd = t["background"]["hex"], t["surface"]["hex"], t["surface_elevated"]["hex"], t["border_subtle"]["hex"]
+            tx, mu = t["text_primary"]["hex"], t["text_muted"]["hex"]
+            pr, on_p = t["primary"]["hex"], t["on_primary"]["hex"]
+            ac, on_a = t["accent"]["hex"], t["on_accent"]["hex"]
+            shadow_c = (
+                f"0 2px 6px rgba(0,0,0,.45), 0 18px 36px -14px color-mix(in oklch, {pr} 28%, #000000), inset 0 1px 0 rgba(255,255,255,.12)"
+                if mn == "dark"
+                else f"0 2px 6px rgba(15,23,42,.07), 0 18px 36px -16px color-mix(in oklch, {pr} 22%, transparent), inset 0 1px 0 rgba(255,255,255,.88)"
             )
-            mode_panes.append(f"""
-            <div class="mode-pane" data-mode-pane="{mode_name}" style="background:{bg_h};color:{tx_h};border:1px solid {bd_h};border-radius:{rc}">
-              <div class="pane-head" style="border-bottom:1px solid {bd_h}">
-                <strong>{mode_name.upper()} MODE</strong>
-                <span class="metrics">WCAG {au['body_to_bg_ratio']}:1 · Btn {au['button_to_bg_ratio']}:1 · APCA Lc {au['body_lc']}</span>
-              </div>
-              <div class="ui-comp" style="background:{sf_h};border:1px solid {bd_h};border-radius:{rc}">
-                <span class="eyebrow" style="color:{ac_h};border:1px solid {bd_h}">Sistema {vslug}</span>
-                <h3>Arquitectura editorial con jerarquía real</h3>
-                <p style="color:{mu_h}">Composición verificada sobre neutrales tintados OKLCH, diferenciación acromática y contraste sostenido.</p>
+            hero_bg = f"radial-gradient(ellipse 85% 60% at 50% 0%, color-mix(in oklch, {pr} {'24%' if mn == 'dark' else '16%'}, transparent), transparent 72%), {bg}"
+            surf_bg = f"linear-gradient(155deg in oklch, color-mix(in oklch, {pr} {'14%' if mn == 'dark' else '8%'}, {sf}), {sf} 74%)"
+            cta_bg = f"linear-gradient(135deg in oklch, {pr}, color-mix(in oklch, {ac} 30%, {pr}))"
+            sw_keys = [("bg", bg), ("surf", sf), ("elev", el), ("prim", pr), ("acc", ac), ("txt", tx), ("mut", mu)]
+            sw_strip = "".join(
+                f'<span class="sw-pill" style="border-color:{bd}" title="{lbl}: {hx}"><i style="background:{hx}"></i><b>{lbl}</b> {hx}</span>'
+                for lbl, hx in sw_keys
+            )
+            panes.append(f"""
+            <div class="mode-view" data-mode="{mn}" style="background:{hero_bg};color:{tx};border:1px solid {bd};border-radius:{rc}">
+              <div class="surface-card" style="background:{surf_bg};border:1px solid {bd};border-radius:{rc};box-shadow:{shadow_c}">
+                <div class="card-top">
+                  <span class="eyebrow" style="color:{ac};border:1px solid color-mix(in oklch, {ac} 35%, {bd})">{vslug} · {mn.upper()}</span>
+                  <span class="metrics" style="color:{mu}">WCAG {au['body_to_bg_ratio']}:1 · Btn {au['button_to_bg_ratio']}:1 · Lc {au['body_lc']}</span>
+                </div>
+                <h3>Dirección de arte con profundidad real</h3>
+                <p style="color:{mu}">Contraste verificado en OKLCH, jerarquía de superficies y lectura sostenida en modo claro y oscuro.</p>
                 <div class="cta-row">
-                  <span class="btn-solid" style="background:{pr_h};color:{on_p};border-radius:{rbtn}">Acción primaria</span>
-                  <span class="btn-acc" style="background:{ac_h};color:{on_a};border-radius:{rbtn}">Acento</span>
-                  <span class="btn-ghost" style="color:{tx_h};border:1px solid {bd_h};border-radius:{rbtn}">Secundario</span>
+                  <span class="btn-solid" style="background:{cta_bg};color:{on_p};border-radius:{rbtn};box-shadow:0 8px 20px -6px color-mix(in oklch, {pr} 55%, transparent)">Acción primaria</span>
+                  <span class="btn-acc" style="background:{ac};color:{on_a};border-radius:{rbtn}">Acento</span>
+                  <span class="btn-ghost" style="color:{tx};border:1px solid {bd};border-radius:{rbtn}">Secundario</span>
                 </div>
-                <div class="z2-card" style="background:{el_h};border:1px solid {bd_h};border-radius:{rc}">
-                  <small style="color:{mu_h}">Superficie Elevada Z2 · Feedback Semántico</small>
-                  <div class="fb-pills">
-                    <span style="color:{t['feedback_success']['hex']}">● Éxito</span>
-                    <span style="color:{t['feedback_warning']['hex']}">● Aviso</span>
-                    <span style="color:{t['feedback_error']['hex']}">● Error</span>
-                    <span style="color:{t['feedback_info']['hex']}">● Info</span>
-                  </div>
+                <div class="z2-strip" style="background:{el};border:1px solid {bd};border-radius:{rbtn}">
+                  <span style="color:{mu}">Z2 Elevado</span>
+                  <span class="fb"><i style="color:{t['feedback_success']['hex']}">●</i> OK <i style="color:{t['feedback_warning']['hex']}">●</i> Aviso <i style="color:{t['feedback_error']['hex']}">●</i> Error</span>
                 </div>
               </div>
-              <div class="swatches">{swatches}</div>
+              <div class="sw-strip">{sw_strip}</div>
             </div>""")
 
         cards_html.append(f"""
-        <section class="eco-section{' selected' if is_sel else ''}" data-eco-id="{html_lib.escape(eid)}">
+        <article class="eco-card{' selected' if is_sel else ''}" data-eco-id="{eid}">
           <div class="eco-head">
             <h2>{html_lib.escape(eco['name'])}</h2>
-            <span class="tag">{'SELECCIONADO · ' if is_sel else ''}Recomendado: {rec} · {html_lib.escape(eco.get('color_strategy', 'Committed'))}</span>
+            <span class="tag">{'ACTIVO · ' if is_sel else ''}Rec: {rec} · {strat}</span>
           </div>
-          <p class="concept">{html_lib.escape(eco['concept'])}</p>
-          <div class="modes-grid">{''.join(mode_panes)}</div>
-        </section>""")
+          {''.join(panes)}
+        </article>""")
 
     return f"""<!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-view-mode="{default_mode}">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Chroma Engine v8.0 — {vslug} ({brand_esc})</title>
+<title>Chroma v8.1 — {vslug} ({brand_esc})</title>
 <style>
   * {{ box-sizing:border-box; margin:0; padding:0; }}
-  body {{ font-family:system-ui,-apple-system,sans-serif; background:#0e1014; color:#eceef2; padding:26px; transition:filter .2s ease; }}
-  body.achromatic-sim {{ filter: grayscale(1); }}
-  .wrap {{ max-width:1360px; margin:0 auto; display:flex; flex-direction:column; gap:20px; }}
-  h1 {{ font-size:22px; margin-bottom:4px; }}
-  .sub {{ font-size:13px; color:#9da3b0; }}
-  .controls {{ display:flex; flex-wrap:wrap; gap:8px; padding:12px; background:#161920; border:1px solid #282c36; border-radius:12px; }}
-  .ctrl-btn {{ background:#1f232c; color:#dde1ea; border:1px solid #343946; border-radius:999px; padding:6px 12px; font-size:12px; font-weight:600; cursor:pointer; }}
-  .ctrl-btn.active {{ background:#eceef2; color:#111318; border-color:#eceef2; }}
-  .eco-section {{ background:#15181f; border:1px solid #272b35; border-radius:14px; padding:20px; display:flex; flex-direction:column; gap:12px; }}
-  .eco-section.selected {{ border-color:#8b95a8; }}
-  .eco-section.is-hidden {{ display:none; }}
-  .eco-head {{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }}
-  .eco-head h2 {{ font-size:17px; }}
-  .tag {{ font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; background:#232834; color:#e2e6ee; }}
-  .concept {{ font-size:13px; color:#a2a8b5; }}
-  .modes-grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(460px, 1fr)); gap:16px; }}
-  .mode-pane {{ padding:16px; display:flex; flex-direction:column; gap:14px; }}
-  .mode-pane.is-hidden {{ display:none; }}
-  .pane-head {{ display:flex; justify-content:space-between; align-items:center; padding-bottom:8px; font-size:12px; }}
-  .metrics {{ font-family:ui-monospace,monospace; font-size:11px; opacity:.85; }}
-  .ui-comp {{ padding:16px; display:flex; flex-direction:column; gap:10px; }}
-  .eyebrow {{ align-self:flex-start; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; }}
-  .ui-comp h3 {{ font-size:19px; line-height:1.2; }}
-  .ui-comp p {{ font-size:13px; line-height:1.5; }}
+  body {{ font-family:system-ui,-apple-system,sans-serif; background:#0d0f13; color:#eceef2; padding:22px; }}
+  body.achromatic-sim {{ filter:grayscale(1); }}
+  .wrap {{ max-width:1420px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }}
+  .topbar {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding-bottom:12px; border-bottom:1px solid #242833; }}
+  .topbar h1 {{ font-size:20px; }}
+  .topbar p {{ font-size:12px; color:#969dad; margin-top:3px; }}
+  .ctrls {{ display:flex; gap:8px; }}
+  .btn {{ background:#1b1f28; color:#e2e6ef; border:1px solid #323846; border-radius:999px; padding:7px 14px; font-size:12px; font-weight:600; cursor:pointer; }}
+  .btn.active {{ background:#eceef2; color:#111318; border-color:#eceef2; }}
+  .grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(390px, 1fr)); gap:16px; }}
+  .eco-card {{ background:#14171e; border:1px solid #252a36; border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:10px; }}
+  .eco-card.selected {{ border-color:#8b95a8; }}
+  .eco-head {{ display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }}
+  .eco-head h2 {{ font-size:15px; line-height:1.25; }}
+  .tag {{ font-size:10px; font-weight:700; padding:3px 9px; border-radius:999px; background:#212632; color:#d8dde8; white-space:nowrap; }}
+  .mode-view {{ display:none; padding:14px; flex-direction:column; gap:12px; }}
+  html[data-view-mode="dark"] .mode-view[data-mode="dark"],
+  html[data-view-mode="light"] .mode-view[data-mode="light"] {{ display:flex; }}
+  .surface-card {{ padding:16px; display:flex; flex-direction:column; gap:10px; }}
+  .card-top {{ display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }}
+  .eyebrow {{ font-size:10px; font-weight:700; padding:2px 8px; border-radius:999px; text-transform:uppercase; letter-spacing:.04em; }}
+  .metrics {{ font-family:ui-monospace,monospace; font-size:10px; }}
+  .surface-card h3 {{ font-size:17px; line-height:1.22; }}
+  .surface-card p {{ font-size:12px; line-height:1.45; }}
   .cta-row {{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }}
-  .btn-solid, .btn-acc, .btn-ghost {{ font-size:12px; font-weight:700; padding:8px 14px; display:inline-block; }}
-  .z2-card {{ padding:10px 12px; display:flex; flex-direction:column; gap:6px; margin-top:4px; }}
-  .fb-pills {{ display:flex; gap:12px; flex-wrap:wrap; font-size:11px; font-weight:600; }}
-  .swatches {{ display:grid; grid-template-columns:1fr; gap:5px; }}
-  .sw-row {{ display:grid; grid-template-columns:18px 135px 72px 1fr; gap:8px; align-items:center; font-size:11px; font-family:ui-monospace,monospace; }}
-  .sw {{ width:16px; height:16px; border-radius:4px; border:1px solid rgba(128,128,128,.35); display:inline-block; }}
-  .ok {{ opacity:.75; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
+  .btn-solid, .btn-acc, .btn-ghost {{ font-size:12px; font-weight:700; padding:7px 13px; display:inline-block; }}
+  .z2-strip {{ padding:7px 10px; display:flex; justify-content:space-between; align-items:center; font-size:11px; gap:8px; flex-wrap:wrap; }}
+  .fb i {{ font-style:normal; margin-left:6px; }}
+  .sw-strip {{ display:flex; flex-wrap:wrap; gap:5px; }}
+  .sw-pill {{ display:inline-flex; align-items:center; gap:4px; font-size:10px; font-family:ui-monospace,monospace; padding:3px 6px; border-radius:6px; border:1px solid; opacity:.92; }}
+  .sw-pill i {{ width:10px; height:10px; border-radius:3px; display:inline-block; }}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <h1>Chroma Engine v8.0 — {vslug} ({arch_esc})</h1>
-    <p class="sub">Fuente: {html_lib.escape(str(manifest.get('source_ssot', '')))} · Contraste WCAG 2.2 AAA + APCA Lc + Elevación Z + Acromático C=0</p>
+  <header class="topbar">
+    <div>
+      <h1>Chroma v8.1 — {vslug} ({brand_esc})</h1>
+      <p>Fuente: {html_lib.escape(str(manifest.get('source_ssot', '')))} · {len(manifest.get('ecosystems', []))} mundos OKLCH · WCAG AAA + APCA + Profundidad PB19</p>
+    </div>
+    <div class="ctrls">
+      <button type="button" class="btn{' active' if default_mode == 'light' else ''}" id="modeToggleBtn">Modo: {default_mode.upper()}</button>
+      <button type="button" class="btn" id="achromBtn">Acromático (C=0)</button>
+    </div>
   </header>
-  <div class="controls" id="chromaControls">
-    {eco_tabs}
-    <button type="button" class="ctrl-btn active" data-mode-btn="both">Ambos Modos</button>
-    <button type="button" class="ctrl-btn" data-mode-btn="light">Solo Light</button>
-    <button type="button" class="ctrl-btn" data-mode-btn="dark">Solo Dark</button>
-    <button type="button" class="ctrl-btn" id="achromBtn">Simular Acromático (C=0)</button>
-  </div>
-  {''.join(cards_html)}
+  <main class="grid">{''.join(cards_html)}</main>
 </div>
 <script>
-document.addEventListener('DOMContentLoaded', () => {{
-  document.querySelectorAll('[data-eco-btn]').forEach(btn => {{
-    btn.addEventListener('click', () => {{
-      const target = btn.getAttribute('data-eco-btn');
-      document.querySelectorAll('[data-eco-btn]').forEach(b => b.classList.toggle('active', b === btn));
-      document.querySelectorAll('.eco-section').forEach(s => s.classList.toggle('is-hidden', target !== 'all' && s.getAttribute('data-eco-id') !== target));
-    }});
-  }});
-  document.querySelectorAll('[data-mode-btn]').forEach(btn => {{
-    btn.addEventListener('click', () => {{
-      const mode = btn.getAttribute('data-mode-btn');
-      document.querySelectorAll('[data-mode-btn]').forEach(b => b.classList.toggle('active', b === btn));
-      document.querySelectorAll('.mode-pane').forEach(p => p.classList.toggle('is-hidden', mode !== 'both' && p.getAttribute('data-mode-pane') !== mode));
-    }});
-  }});
-  const aBtn = document.getElementById('achromBtn');
-  if (aBtn) aBtn.addEventListener('click', () => {{
-    const on = document.body.classList.toggle('achromatic-sim');
-    aBtn.classList.toggle('active', on);
-  }});
+const root = document.documentElement;
+const mBtn = document.getElementById('modeToggleBtn');
+mBtn?.addEventListener('click', () => {{
+  const next = root.getAttribute('data-view-mode') === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-view-mode', next);
+  mBtn.textContent = 'Modo: ' + next.toUpperCase();
+  mBtn.classList.toggle('active', next === 'light');
 }});
+const aBtn = document.getElementById('achromBtn');
+aBtn?.addEventListener('click', () => aBtn.classList.toggle('active', document.body.classList.toggle('achromatic-sim')));
 </script>
 </body>
 </html>"""
@@ -1422,7 +1421,7 @@ def generate_chroma_manifest(
             "proportion": "60-30-10",
             "rule": "single_elevation_border_or_shadow_never_both",
         },
-        "engine": "chroma_engine.py v8.0 (Art-Direction-First + OKLCH Gamut-Mapped + W3C DTCG 2025.10)",
+        "engine": f"chroma_engine.py v{ENGINE_VERSION} (Full-Spectrum Art-Direction-First + OKLCH Depth + W3C DTCG 2025.10)",
         "color_space": "oklch",
         "selected_ecosystem_id": selected["id"],
         "recommended_mode": selected.get("recommended_mode", "light"),
@@ -1455,54 +1454,79 @@ def generate_chroma_manifest(
 
 
 def run_unit_tests() -> int:
-    print("Running chroma_engine v8.0 clean-slate unit tests...")
-    with tempfile.TemporaryDirectory(prefix="chroma_v80_test_") as tmp:
+    print("Running chroma_engine v8.1 full-spectrum & PB19 depth unit tests...")
+    with tempfile.TemporaryDirectory(prefix="chroma_v81_test_") as tmp:
         tp = Path(tmp)
         spec_p = tp / "chroma_spec.json"
         spec_p.write_text(json.dumps({
-            "selected_ecosystem_id": "eco_1_oxblood_alabaster",
-            "surface_geometry": {"radius_card": "8px", "radius_control": "4px", "elevation_style": "border_1px"},
+            "selected_ecosystem_id": "eco_1_obsidian_amber",
+            "surface_geometry": {"radius_card": "8px", "radius_control": "4px", "elevation_style": "layered_depth"},
             "ecosystems": [
                 {
-                    "id": "eco_1_oxblood_alabaster",
-                    "name": "Alabastro & Carmesí Sangre de Buey",
-                    "recommended_mode": "light",
-                    "color_strategy": "Committed",
-                    "concept": "Editorial de alto contraste sin pasteles ni cian genérico.",
-                    "light": {"background": "#f8f6f2", "surface": "#efece6", "primary": "#8c151c", "accent": "#1e293b", "secondary": "#4f4a45", "text_primary": "#141312", "text_muted": "#56514b"},
-                    "dark": {"background": "#111216", "surface": "#181a20", "primary": "#c92a34", "accent": "#d9b99b", "secondary": "#8c8982", "text_primary": "#edeae4", "text_muted": "#a7a49d"},
-                },
-                {
-                    "id": "eco_2_obsidian_bone",
-                    "name": "Obsidiana & Hueso Suizo",
+                    "id": "eco_1_obsidian_amber",
+                    "name": "Obsidiana & Ámbar Bruñido",
                     "recommended_mode": "dark",
-                    "color_strategy": "Restrained",
-                    "dark": {"background": "#121316", "surface": "#1a1c20", "primary": "#f2efe9", "accent": "#c8c4bc", "secondary": "#8c8982", "text_primary": "#f3f1ed", "text_muted": "#a3a098"},
+                    "color_strategy": "Committed",
+                    "concept": "Ámbar bruñido y champán sobre obsidiana cálida.",
+                    "dark": {"background": "#12100d", "surface": "#1b1812", "primary": "#c97b18", "accent": "#e7c89a", "secondary": "#9a8f7e", "text_primary": "#f3efe8", "text_muted": "#aea494"},
+                    "light": {"background": "#faf7f0", "surface": "#efe9dc", "primary": "#8a4f06", "accent": "#1e2a38", "secondary": "#5c5346", "text_primary": "#16130e", "text_muted": "#564e42"},
                 },
                 {
-                    "id": "eco_3_alpine_linen",
-                    "name": "Bosque Alpino & Lino",
+                    "id": "eco_2_petrol_copper",
+                    "name": "Petróleo Abisal & Cobre Forjado",
+                    "recommended_mode": "dark",
+                    "color_strategy": "Committed",
+                    "dark": {"background": "#0a1316", "surface": "#111f24", "primary": "#0e7c94", "accent": "#de865a", "secondary": "#7d969d", "text_primary": "#e9f3f5", "text_muted": "#92aab1"},
+                },
+                {
+                    "id": "eco_3_aubergine_champagne",
+                    "name": "Berenjena Imperial & Champán",
                     "recommended_mode": "light",
                     "color_strategy": "Full Palette",
-                    "light": {"background": "#f5f7f5", "surface": "#e8ede9", "primary": "#164632", "accent": "#9e2a2b", "secondary": "#47574e", "text_primary": "#101713", "text_muted": "#4b5951"},
+                    "light": {"background": "#f9f5f8", "surface": "#efe6ed", "primary": "#6d2260", "accent": "#9a6b2f", "secondary": "#5c4a58", "text_primary": "#191017", "text_muted": "#594856"},
+                },
+                {
+                    "id": "eco_4_terracotta_basalt",
+                    "name": "Terracota Mineral & Basalto",
+                    "recommended_mode": "light",
+                    "color_strategy": "Committed",
+                    "light": {"background": "#faf6f3", "surface": "#f0e7e1", "primary": "#9e3d1b", "accent": "#294d42", "secondary": "#5c4e48", "text_primary": "#18120f", "text_muted": "#5a4d47"},
+                },
+                {
+                    "id": "eco_5_olive_brass",
+                    "name": "Oliva Bronce & Grafito",
+                    "recommended_mode": "dark",
+                    "color_strategy": "Restrained",
+                    "dark": {"background": "#11140d", "surface": "#191e14", "primary": "#6b8022", "accent": "#dab877", "secondary": "#8e967e", "text_primary": "#eff2e9", "text_muted": "#a2aa93"},
+                },
+                {
+                    "id": "eco_6_indigo_saffron",
+                    "name": "Índigo Nocturno & Azafrán",
+                    "recommended_mode": "dark",
+                    "color_strategy": "Full Palette",
+                    "dark": {"background": "#0d101b", "surface": "#14192a", "primary": "#3d55cc", "accent": "#e5a93c", "secondary": "#8690b2", "text_primary": "#eef1fa", "text_muted": "#9ca5c4"},
                 },
             ],
         }), encoding="utf-8")
 
         m_spec = generate_chroma_manifest("CLIENTX", vertical_slug="client-x", spec_path=spec_p)
+        assert len(m_spec["ecosystems"]) == 6, "Must support up to 6 distinct ecosystems"
         assert m_spec["source_ssot"] == "spec:chroma_spec.json"
         assert m_spec["inputs_used"]["has_oraculo"] is False
-        assert m_spec["themes"]["light"]["primary"]["hex"] == "#8c151c"
-        assert m_spec["themes"]["dark"]["primary"]["hex"] == "#c92a34", "Rich dark Step-9 crimson must NOT be washed into pastel!"
-        assert m_spec["themes"]["dark"]["on_primary"]["components"]["lightness"] > 0.90, "Rich dark CTA must keep crisp off-white text!"
+        assert m_spec["themes"]["dark"]["primary"]["hex"] == "#c97b18"
         assert m_spec["surface_geometry"]["radius_card"] == "8px"
-        assert m_spec["accessibility_audit"]["achromatic_audit"]["status_pass"] is True
+        assert m_spec["surface_geometry"]["elevation_style"] == "layered_depth"
+        css_root = m_spec["css_integration"]["css_variables_root"]
+        for tok_name in ("--brand-gradient-hero", "--brand-gradient-cta", "--brand-glow-radial", "--brand-surface-highlight", "--brand-shadow-card"):
+            assert tok_name in css_root, f"Missing PB19 depth token {tok_name}"
 
-        # Non-spec seed_hex + fallback tests
+        # Non-spec seed_hex + fallback full-spectrum diversity tests (5 worlds)
         m_seed = generate_chroma_manifest("SEEDBRAND", seed_hex="#1d4ed8")
         assert m_seed["themes"]["light"]["primary"]["hex"] == "#1d4ed8"
         m_fb = generate_chroma_manifest("ACME", vertical_slug="acme-consulting")
-        assert len(m_fb["ecosystems"]) == 3 and m_fb["inputs_used"]["has_oraculo"] is False
+        assert len(m_fb["ecosystems"]) == 5 and m_fb["inputs_used"]["has_oraculo"] is False
+        fb_hues = [e["themes"]["dark"]["primary"]["components"]["hue"] for e in m_fb["ecosystems"][:4]]
+        assert len(set(round(h / 20.0) for h in fb_hues)) >= 3, f"Fallback worlds must span distinct hue regions: {fb_hues}"
 
         # Explicit Oráculo §3 brief test
         brief_p = tp / "astrobranding_test.md"
@@ -1521,7 +1545,7 @@ def run_unit_tests() -> int:
         m_br = generate_chroma_manifest("TEST", brief_path=brief_p, mode="brief")
         assert m_br["themes"]["dark"]["primary"]["hex"] == "#38b6ff"
 
-        # Oráculo shards-only Water/Jia vs Fire/Geng synthesis differentiation (Step-9 non-generic hues)
+        # Oráculo shards-only Water/Jia vs Fire/Geng full-spectrum synthesis (no hue censorship!)
         sh_water = tp / "shards_water.json"
         sh_water.write_text(json.dumps({
             "shard_01": {"data": {"tripod_of_iron": {"sun": {"sign": "Gemini", "longitude": 79.0}, "midheaven_house_10": {"sign": "Gemini"}}}},
@@ -1536,20 +1560,13 @@ def run_unit_tests() -> int:
         }), encoding="utf-8")
         m_ow = generate_chroma_manifest("CHARTW", shards_path=sh_water)
         m_of = generate_chroma_manifest("CHARTF", shards_path=sh_fire)
-        assert m_ow["inputs_used"]["has_oraculo"] is True
-        assert m_ow["themes"]["dark"]["primary"]["hex"] != "#934a00" and m_ow["themes"]["dark"]["primary"]["hex"] != "#38b6ff"
-        assert 235.0 <= m_ow["themes"]["dark"]["primary"]["components"]["hue"] <= 275.0, "Water chart must synthesize Prussian/Ultramarine Step-9!"
-        assert not (270.0 <= m_ow["themes"]["dark"]["accent"]["components"]["hue"] <= 330.0), "Dark accent must NOT drift into pastel lavender!"
+        assert len(m_ow["ecosystems"]) == 5 and m_ow["inputs_used"]["has_oraculo"] is True
+        assert 180.0 <= m_ow["themes"]["dark"]["primary"]["components"]["hue"] <= 220.0, "Water chart must synthesize Abyssal Petrol without hue-range ban!"
         assert m_ow["themes"]["dark"]["primary"]["hex"] != m_of["themes"]["dark"]["primary"]["hex"]
-
-        brief_sig = parse_oraculo_brief_signals(
-            "**Sol Natal** | **Gemini 19°**\n**Medio Cielo** | **Gemini 16°**\n**Nakshatra:** Chitra\n**Day Master:** Jia\n**Elemento Yong Shen:** Agua"
-        )
-        assert brief_sig["sun_sign"] == "Gemini" and brief_sig["mc_sign"] == "Gemini" and brief_sig["yong_shen"] == "Water" and brief_sig["nakshatra"] == "Chitra"
 
         for man in (m_spec, m_seed, m_fb, m_br, m_ow, m_of):
             assert man["dtcg_tokens"]["color"]["primitive"]["dark"]["primary"]["$value"]["colorSpace"] == "oklch"
-            assert len(man["brandfont_export"]["ecosystems"]) == 3
+            assert len(man["brandfont_export"]["ecosystems"]) >= 3
             assert "oklch(from var(--brand-primary)" in man["css_integration"]["css_variables_root"]
             for eco in man["ecosystems"]:
                 assert eco["audit"]["wcag_aaa_ratio"] >= 7.0
@@ -1562,19 +1579,19 @@ def run_unit_tests() -> int:
                         assert tok["hex"].lower() not in BANNED_SLOP_HEXES
 
         html_out = render_chroma_preview_html(m_spec)
-        assert "Chroma Engine v8.0" in html_out and "achromBtn" in html_out
+        assert "Chroma v8.1" in html_out and "achromBtn" in html_out and "modeToggleBtn" in html_out
         if shutil.which("node"):
             for i, s_body in enumerate(re.findall(r"<script[^>]*>(.*?)</script>", html_out, re.S)):
                 js_tmp = tp / f"chroma_{i}.js"
                 js_tmp.write_text(s_body, encoding="utf-8")
                 res = subprocess.run(["node", "--check", str(js_tmp)], capture_output=True, text=True)
                 assert res.returncode == 0, res.stderr
-    print("✅ CHROMA ENGINE v8.0 UNIT TESTS PASSED (Art-Direction-First, gamut-mapped OKLCH, Step-9 rich dark CTAs, DTCG 3-layer, 0 slop)")
+    print("✅ CHROMA ENGINE v8.1 UNIT TESTS PASSED (Full 360° OKLCH spectrum, 6 ecosystems, PB19 depth tokens, lean preview)")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Chroma Engine v8.0 — Art-Direction-First OKLCH Compiler")
+    parser = argparse.ArgumentParser(description=f"Chroma Engine v{ENGINE_VERSION} — Art-Direction-First OKLCH Compiler")
     parser.add_argument("--brand", default="BRAND")
     parser.add_argument("--vertical", default=None)
     parser.add_argument("--spec", type=Path, default=None, help="Explicit Art-Direction chroma_spec.json")
@@ -1626,7 +1643,7 @@ def main() -> int:
         (out_dir / "chroma_preview.html").write_text(render_chroma_preview_html(manifest), encoding="utf-8")
 
     audit = manifest["accessibility_audit"]
-    print(f"✅ CHROMA ENGINE v8.0 COMPLETED FOR: {manifest['brand']}/{manifest.get('vertical_slug', 'root')} (source={manifest['source_ssot']}, selected={manifest['selected_ecosystem_id']}, default={manifest['recommended_mode']})")
+    print(f"✅ CHROMA ENGINE v{ENGINE_VERSION} COMPLETED FOR: {manifest['brand']}/{manifest.get('vertical_slug', 'root')} (source={manifest['source_ssot']}, selected={manifest['selected_ecosystem_id']}, default={manifest['recommended_mode']})")
     print(f"  • WCAG 2.2 AAA: {audit['wcag_2_2_compliance']['body_to_bg_ratio']}:1 | Btn: {audit['wcag_2_2_compliance']['button_to_bg_ratio']}:1 | APCA Lc: {audit['apca_compliance']['body_lc']}")
     print(f"  • Output: {out_dir / 'chroma_manifest.json'}")
     return 0

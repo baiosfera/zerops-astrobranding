@@ -1,0 +1,19 @@
+{
+  "name": "web-craft",
+  "version": "1.0.0",
+  "description": "Portable, token-frugal Multi-Brand Astro 5 SSR + Playbook 19 + SEO-AEO-GEO + Ads-First workflow with sibling anti-convergence and zero-token mechanical gates.",
+  "entry": "web_craft.wf",
+  "argsSchema": {
+    "type": "object",
+    "required": ["project", "vertical", "workspace_dir", "web_root"],
+    "properties": {
+      "project": { "type": "string", "description": "Project name under /mnt/localstorage/<Project>" },
+      "vertical": { "type": "string", "description": "Active vertical/brand slug" },
+      "workspace_dir": { "type": "string", "description": "Absolute path to workspace directory" },
+      "web_root": { "type": "string", "description": "Absolute path to mounted Astro SSR service (e.g. /var/www/webdev)" },
+      "envato_wordmark_url": { "type": "string", "default": "", "description": "Optional Envato font URL/UUID to render as inline SVG wordmark" },
+      "preview_url": { "type": "string", "default": "", "description": "Optional preview URL for browser QA" },
+      "run_browser_qa": { "type": "boolean", "default": true }
+    }
+  }
+}

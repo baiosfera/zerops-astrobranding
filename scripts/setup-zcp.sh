@@ -31,6 +31,7 @@ for core_cli in \
     "skills-suite-validate:skills-suite-validate.sh" \
     "skills-sync:skills-sync.sh" \
     "anti-slop-linter:anti_slop_linter.py" \
+    "pb19-craft-gate:pb19_craft_gate.py" \
     "chroma-engine:chroma_engine.py" \
     "fontgen-engine:fontgen_engine.py" \
     "envato-font-preview:envato_font_preview.py" \
