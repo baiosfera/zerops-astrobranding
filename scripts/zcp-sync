@@ -67,7 +67,7 @@ sync_ecosystem_core() {
     # 3. Binarios Soberanos (PATH Clúster)
     echo "• [Core 3/3] Sincronizando Binarios y CLIs Soberanos..."
     mkdir -p "$STORAGE_BASE/bin"
-    for bin in apotelos brand-play chroma_engine.py fontgen_engine.py envato_font_preview.py anti_slop_linter.py; do
+    for bin in apotelos brand-play chroma_engine.py fontgen_engine.py envato_font_preview.py brand_preview.py anti_slop_linter.py; do
         if [ -f "/var/www/zerops-astrobranding/scripts/$bin" ]; then
             cp -fp "/var/www/zerops-astrobranding/scripts/$bin" "$STORAGE_BASE/bin/$bin"
             chmod 755 "$STORAGE_BASE/bin/$bin"
@@ -76,6 +76,7 @@ sync_ecosystem_core() {
     ln -sfn "$STORAGE_BASE/bin/chroma_engine.py" "$STORAGE_BASE/bin/chroma-engine" 2>/dev/null || true
     ln -sfn "$STORAGE_BASE/bin/fontgen_engine.py" "$STORAGE_BASE/bin/fontgen-engine" 2>/dev/null || true
     ln -sfn "$STORAGE_BASE/bin/envato_font_preview.py" "$STORAGE_BASE/bin/envato-font-preview" 2>/dev/null || true
+    ln -sfn "$STORAGE_BASE/bin/brand_preview.py" "$STORAGE_BASE/bin/brand-preview" 2>/dev/null || true
     ln -sfn "$STORAGE_BASE/bin/anti_slop_linter.py" "$STORAGE_BASE/bin/anti-slop-linter" 2>/dev/null || true
     if [ -f "/var/www/zerops-astrobranding/bin/orchesbrand" ]; then
         cp -fp "/var/www/zerops-astrobranding/bin/orchesbrand" "$STORAGE_BASE/bin/orchesbrand"

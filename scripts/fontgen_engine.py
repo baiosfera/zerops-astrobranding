@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """
-fontgen_engine.py — Sovereign Art-Direction-First Typographic Compiler (v7.0).
+fontgen_engine.py — Sovereign Art-Direction-First Typographic Compiler (v8.0).
 Clean-slate Nov 2026 + Playbook 19 + Context7-Verified Astro Native Fonts API:
 - Zero hidden Oráculo filesystem crawling: shards/brief are read ONLY when explicitly passed via --shards/--brief.
 - Separates creative Art Direction (--spec font_spec.json) from deterministic WOFF2 + CLS=0 + Envato verification.
-- Strict anti-slop font ban & anti-amateur/sci-fi Envato noise filtering.
+- Integrates 8-domain Oráculo typography_bias (Venus, Numerology, Human Design, TCM) when Oráculo is active.
 - <= 2 core active families (Display + Body) + conditional Mono, with Astro fontProviders.fontsource() / local().
 """
 
 from __future__ import annotations
+
+import sys
+
+sys.dont_write_bytecode = True
 
 import argparse
 import base64
@@ -16,13 +20,24 @@ import hashlib
 import html as html_lib
 import json
 import re
-import sys
 import tempfile
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
+
+for _lib_cand in (Path("/var/www/zerops-astrobranding/scripts/lib"), Path(__file__).resolve().parent / "lib"):
+    if _lib_cand.is_dir() and str(_lib_cand) not in sys.path:
+        sys.path.insert(0, str(_lib_cand))
+
+from oraculo_morphology import (  # noqa: E402
+    compile_design_dna,
+    extract_metaphysical_signature,
+)
+
+
+ENGINE_VERSION = "8.0"
 
 
 def _extract_uuid(url: str) -> str:
@@ -255,7 +270,7 @@ def _resolve_web_font(name_or_key: str, default_key: str = "hanken_grotesk") -> 
 
 
 class FontgenEngine:
-    """Art-Direction-First Typographic Compiler (v7.0) — zero hidden Oráculo disk leaks."""
+    """Art-Direction-First Typographic Compiler (v8.0) — zero hidden Oráculo disk leaks."""
 
     def __init__(
         self,
@@ -723,6 +738,7 @@ class FontgenEngine:
         shadbala = str(params.get("shadbala_dominant") or "Sun")
         nak = str(params.get("nakshatra") or "")
         dom_el = str(params.get("dominant_element") or ZODIAC_ELEMENTS.get(params.get("sun_sign") or "", "") or "")
+        typo_bias = params.get("_typography_bias") or {}
 
         if has_orac:
             r_mc = MODALITY_SCALE_RATIOS.get(mc_mod, 1.333)
@@ -730,9 +746,11 @@ class FontgenEngine:
             scale_r = round((r_mc + r_sid) * 0.5, 3) if r_mc != r_sid else r_mc
             if abs(scale_r - 1.292) < 0.02:
                 scale_r = 1.333
+            if typo_bias.get("recommended_scale_ratio"):
+                scale_r = float(typo_bias["recommended_scale_ratio"])
             is_yang_axis = (dm in _BAZI_YANG_STEMS) or (shadbala in ("Sun", "Mars", "Saturn"))
-            track_em = -0.024 if is_yang_axis else -0.016
-            d_wt = 700 if is_yang_axis else 600
+            track_em = float(typo_bias.get("tracking_em") if typo_bias.get("tracking_em") is not None else (-0.024 if is_yang_axis else -0.016))
+            d_wt = int(typo_bias.get("display_weight") or (700 if is_yang_axis else 600))
             nak_craft = _NAKSHATRA_CRAFT.get(nak, "humanist_editorial")
             orac_label = " · ".join([x for x in (
                 f"MC {params.get('mc_sign')}/{params.get('sidereal_mc_sign')}" if params.get("mc_sign") else "",
@@ -796,7 +814,7 @@ class FontgenEngine:
             ecosystems.append(self._pack_ecosystem(eid, ename, arch_desc, rat, disp_gf, body_gf, italic_gf, prim, acc, scale_r, track_em, d_wt))
         return ecosystems
 
-    def _build_astro_web_ready(self, disp_gf: Dict[str, Any], body_gf: Dict[str, Any], mono_gf: Optional[Dict[str, Any]], selected_eco: Dict[str, Any], arch: str) -> Dict[str, Any]:
+    def _build_astro_web_ready(self, disp_gf: Dict[str, Any], body_gf: Dict[str, Any], mono_gf: Optional[Dict[str, Any]], selected_eco: Dict[str, Any], arch: str, typo_dna: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         entries = []
         for role_var, gf in (("--font-display", disp_gf), ("--font-body", body_gf)):
             entries.append({"provider": "fontProviders.fontsource()", "name": gf["family"], "cssVariable": role_var, "weights": [f"{gf['weights'][0]} {gf['weights'][-1]}"], "styles": ["normal", "italic"], "optimizedFallbacks": True})
@@ -817,12 +835,15 @@ class FontgenEngine:
         d_cls, b_cls = disp_gf["cls"], body_gf["cls"]
         d_gen = "serif" if disp_gf["category"] == "serif" else "sans-serif"
         mono_css = f'\n  --font-mono: "{mono_gf["family"]}", ui-monospace, monospace;' if mono_gf else ""
+        td = typo_dna or {}
+        prose_meas = str(td.get("prose_measure") or "66ch")
+        lh_body = float(td.get("line_height_body") or 1.60)
         css_sys = (
             f"/* PB19 Typography System — Profile: {arch} | Scale: {selected_eco.get('scale_ratio', 1.333):.3f} | CLS=0 Dual Fallbacks */\n"
             f"@font-face {{\n  font-family: \"{disp_gf['family']} Fallback\";\n  src: local(\"{d_cls['fallback']}\");\n  size-adjust: {d_cls['size_adjust']};\n  ascent-override: {d_cls['ascent']};\n  descent-override: {d_cls['descent']};\n  line-gap-override: {d_cls['line_gap']};\n}}\n"
             f"@font-face {{\n  font-family: \"{body_gf['family']} Fallback\";\n  src: local(\"{b_cls['fallback']}\");\n  size-adjust: {b_cls['size_adjust']};\n  ascent-override: {b_cls['ascent']};\n  descent-override: {b_cls['descent']};\n  line-gap-override: {b_cls['line_gap']};\n}}\n"
-            f":root {{\n  --font-display: \"{disp_gf['family']}\", \"{disp_gf['family']} Fallback\", {d_gen};\n  --font-body: \"{body_gf['family']}\", \"{body_gf['family']} Fallback\", system-ui, sans-serif;{mono_css}\n  --type-scale-ratio: {selected_eco.get('scale_ratio', 1.333):.3f};\n  --measure-prose: 66ch;\n}}\n"
-            "body { font-family: var(--font-body); font-size: 1rem; line-height: 1.60; font-optical-sizing: auto; font-size-adjust: from-font; }\n"
+            f":root {{\n  --font-display: \"{disp_gf['family']}\", \"{disp_gf['family']} Fallback\", {d_gen};\n  --font-body: \"{body_gf['family']}\", \"{body_gf['family']} Fallback\", system-ui, sans-serif;{mono_css}\n  --type-scale-ratio: {selected_eco.get('scale_ratio', 1.333):.3f};\n  --measure-prose: {prose_meas};\n  --line-height-body: {lh_body:.2f};\n}}\n"
+            "body { font-family: var(--font-body); font-size: 1rem; line-height: var(--line-height-body, 1.60); font-optical-sizing: auto; font-size-adjust: from-font; }\n"
             f"h1, .display-xl {{ font-family: var(--font-display); font-size: clamp(2.5rem, 1.85rem + 3.2vw, 4.5rem); line-height: 1.08; letter-spacing: {selected_eco['workbench_presets']['letter_spacing_em']:+.3f}em; text-wrap: balance; font-optical-sizing: auto; }}\n"
             "h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.18; }\n"
             ".prose, article p { max-inline-size: var(--measure-prose); }\n"
@@ -833,10 +854,29 @@ class FontgenEngine:
 
     def generate_manifest(self, selected_eco_id: str = "eco-1") -> Dict[str, Any]:
         params = self.resolve_inputs()
+        arch = params.get("style_profile") or "editorial_brand"
+        has_orac = bool(params.get("has_oraculo", False))
+        orac_sig: Dict[str, Any] = {"has_oraculo": False}
+        if has_orac:
+            orac_sig = extract_metaphysical_signature(brief_path=self.brief_path, shards_path=self.shards_path)
+            if not orac_sig.get("has_oraculo"):
+                orac_sig = {
+                    "has_oraculo": True,
+                    "astrology": {
+                        "sun_sign": params.get("sun_sign", ""), "mc_sign": params.get("mc_sign", ""),
+                        "sidereal_mc_sign": params.get("sidereal_mc_sign", ""), "nakshatra": params.get("nakshatra", ""),
+                        "dominant_element": params.get("dominant_element", ""), "shadbala_dominant": params.get("shadbala_dominant", "Sun"),
+                    },
+                    "bazi": {"day_master": params.get("day_master", ""), "yong_shen": params.get("yong_shen", "")},
+                }
+        dna = compile_design_dna(orac_sig, vertical_archetype=arch, brand_seed=self.brand_upper)
+        typo_dna = dna["typography_bias"]
+        if has_orac:
+            params["_typography_bias"] = typo_dna
+
         resolved_spec = self.spec_path if (self.spec_path and self.spec_path.is_file()) else (self.output_dir / "font_spec.json" if (self.output_dir and (self.output_dir / "font_spec.json").is_file()) else None)
         ecosystems = self.build_ecosystems(params, resolved_spec=resolved_spec)
         selected = next((e for e in ecosystems if e["id"] == selected_eco_id), ecosystems[0])
-        arch = params.get("style_profile") or "editorial_brand"
         arch_prof = STYLE_SCALE_DEFAULTS.get(arch, STYLE_SCALE_DEFAULTS["editorial_brand"])
         needs_mono = self.include_mono if self.include_mono is not None else arch_prof["needs_mono"]
 
@@ -848,12 +888,12 @@ class FontgenEngine:
         fontsource_pkgs = list(dict.fromkeys([p for p in (disp_gf["fontsource_pkg"], body_gf["fontsource_pkg"], mono_gf["fontsource_pkg"] if mono_gf else "") if p]))
         vslug = params.get("vertical_slug") or self.brand_lower
 
-        astro_web_ready = self._build_astro_web_ready(disp_gf, body_gf, mono_gf, selected, arch)
+        astro_web_ready = self._build_astro_web_ready(disp_gf, body_gf, mono_gf, selected, arch, typo_dna=typo_dna)
         dtcg_tokens = {
             "$schema": "https://www.designtokens.org/tr/2025.10/format/",
             "typography": {
-                "h1": {"$type": "typography", "$value": {"fontFamily": [disp_gf["family"], "serif" if disp_gf["category"] == "serif" else "sans-serif"], "fontSize": "clamp(2.5rem, 1.85rem + 3.2vw, 4.5rem)", "fontWeight": 700, "lineHeight": 1.08}},
-                "body": {"$type": "typography", "$value": {"fontFamily": [body_gf["family"], "system-ui", "sans-serif"], "fontSize": "1rem", "fontWeight": 400, "lineHeight": 1.60}},
+                "h1": {"$type": "typography", "$value": {"fontFamily": [disp_gf["family"], "serif" if disp_gf["category"] == "serif" else "sans-serif"], "fontSize": "clamp(2.5rem, 1.85rem + 3.2vw, 4.5rem)", "fontWeight": typo_dna.get("display_weight", 700), "lineHeight": 1.08}},
+                "body": {"$type": "typography", "$value": {"fontFamily": [body_gf["family"], "system-ui", "sans-serif"], "fontSize": "1rem", "fontWeight": 400, "lineHeight": typo_dna.get("line_height_body", 1.60)}},
                 "scale_ratio": {"$type": "number", "$value": selected.get("scale_ratio", 1.333)},
             },
         }
@@ -872,13 +912,16 @@ class FontgenEngine:
 
         clean_ecos = [{k: v for k, v in e.items() if k not in ("web_fallback_display", "web_editorial_italic")} for e in ecosystems]
         sel_clean = next((e for e in clean_ecos if e["id"] == selected["id"]), clean_ecos[0])
+        clean_params = {k: v for k, v in params.items() if not str(k).startswith("_")}
         return {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "brand": self.brand_upper,
             "vertical_slug": vslug,
             "selected_ecosystem_id": sel_clean["id"],
             "style_profile": arch,
-            "has_oraculo": bool(params.get("has_oraculo", False)),
+            "has_oraculo": has_orac,
+            "typography_dna": typo_dna,
+            **({"oraculo_typography_signals": orac_sig.get("astrology", {})} if has_orac else {}),
             "candidate_ecosystems": clean_ecos,
             "selected_ecosystem": sel_clean,
             "web_ready_bridge": {
@@ -908,13 +951,13 @@ class FontgenEngine:
             "brandfont_export": {"brand": self.brand_upper, "vertical_slug": vslug, "catalog_entries": bf_entries},
             "inheritance": {"logo": sel_clean["layers"]["logo"], "slogan": sel_clean["layers"]["slogan"], "h1": sel_clean["layers"]["h1"], "h2": sel_clean["layers"]["h2"], "body": sel_clean["layers"]["body"], "ui": sel_clean["layers"]["ui"], "ui_buttons": sel_clean["layers"]["ui"]},
             "metadata": {
-                "generator": "fontgen_engine.py v7.0 (Art-Direction-First + Zero Oráculo Leak + Astro 2026 Fonts API)",
+                "generator": f"fontgen_engine.py v{ENGINE_VERSION} (Art-Direction-First + 8D Oráculo Typography DNA + Astro 2026 Fonts API)",
                 "spec_used": str(resolved_spec.name) if resolved_spec else "",
                 "sort_mode": self.sort_mode,
                 "effective_seed": self._compute_effective_seed(params),
                 "excluded_sibling_fonts": sorted(self.excluded_envato_families | self.excluded_google_families),
                 "generated_at": datetime.now(timezone.utc).isoformat(),
-                "inputs_used": params,
+                "inputs_used": clean_params,
             },
         }
 
@@ -947,7 +990,7 @@ class FontgenEngine:
 
 
 def run_unit_tests() -> int:
-    print("Running fontgen_engine v7.0 clean-slate unit tests...")
+    print(f"Running fontgen_engine v{ENGINE_VERSION} clean-slate unit tests...")
     assert normalize_zodiac_sign("Géminis") == "Gemini"
     ef = FontgenEngine("TEST", use_live_search=False)
     for bad in ("Astra Neo Futuristic Font", "Cyberpunk Techno Display", "Logo For Elegant Branding", "Wedding Calligraphy Script"):
@@ -1011,12 +1054,13 @@ def run_unit_tests() -> int:
         assert br_inp["nakshatra"] == "Chitra" and br_inp["day_master"] == "Jia" and br_inp["shadbala_dominant"] == "Sun"
         m_fire, _ = FontgenEngine("TESTFR", override_params={"sun_sign": "Leo", "mc_sign": "Aries", "sidereal_mc_sign": "Pisces", "nakshatra": "Ashwini", "day_master": "Geng", "dominant_element": "Fire", "shadbala_dominant": "Mars"}, output_dir=tp / "fr", use_live_search=False).run()
         assert m_br["selected_ecosystem"]["tokens"]["display_primary"]["$value"] != m_fire["selected_ecosystem"]["tokens"]["display_primary"]["$value"] or m_br["web_ready_bridge"]["display_fallback_family"] != m_fire["web_ready_bridge"]["display_fallback_family"]
-    print("✅ FONTGEN ENGINE v7.0 UNIT TESTS PASSED (Zero silent Oráculo leak, chart-driven Oráculo, Context7 Astro, 0 slop)")
+        assert "typography_dna" in m_br and "typography_dna" in m_fire
+    print(f"✅ FONTGEN ENGINE v{ENGINE_VERSION} UNIT TESTS PASSED (Zero silent Oráculo leak, 8D Oráculo typography DNA, Context7 Astro, 0 slop)")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Fontgen Engine v7.0 — Art-Direction-First & Astro 2026 Fonts Compiler")
+    parser = argparse.ArgumentParser(description=f"Fontgen Engine v{ENGINE_VERSION} — Art-Direction-First & Astro 2026 Fonts Compiler")
     parser.add_argument("--brand", default="BRAND")
     parser.add_argument("--spec", type=Path, default=None, help="Explicit Art-Direction font_spec.json")
     parser.add_argument("--shards", type=Path, default=None)
@@ -1060,7 +1104,7 @@ def main() -> int:
         print(json.dumps(manifest, indent=2, ensure_ascii=False))
         return 0
     sel = manifest["selected_ecosystem"]
-    print(f"✅ FONTGEN ENGINE v7.0 COMPLETED FOR: {manifest['brand']}/{manifest['vertical_slug']} ({manifest['selected_ecosystem_id']}, has_oraculo={manifest['has_oraculo']}, web={sel['web_pair']['display_family']} + {sel['web_pair']['body_family']})")
+    print(f"✅ FONTGEN ENGINE v{ENGINE_VERSION} COMPLETED FOR: {manifest['brand']}/{manifest['vertical_slug']} ({manifest['selected_ecosystem_id']}, has_oraculo={manifest['has_oraculo']}, web={sel['web_pair']['display_family']} + {sel['web_pair']['body_family']})")
     print(f"  • Envato Display: {sel['tokens']['display_primary']['$value']} ({sel['tokens']['display_primary']['url']})")
     print(f"  • Envato Accent:  {sel['tokens']['accent_brand']['$value']} ({sel['tokens']['accent_brand']['url']})")
     return 0

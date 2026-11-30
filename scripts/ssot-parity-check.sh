@@ -191,6 +191,7 @@ LINK_PAIRS=(
     "chroma-engine:$CATALOG_REPO/scripts/chroma_engine.py"
     "fontgen-engine:$CATALOG_REPO/scripts/fontgen_engine.py"
     "envato-font-preview:$CATALOG_REPO/scripts/envato_font_preview.py"
+    "brand-preview:$CATALOG_REPO/scripts/brand_preview.py"
     "mega-downloader:$CATALOG_REPO/scripts/mega_downloader.py"
     "engram-sync:$CATALOG_REPO/scripts/engram-sync"
     "engram-mcp:$CATALOG_REPO/scripts/engram-mcp"
@@ -262,7 +263,7 @@ fi
 
 if [ "$WITH_TESTS" = true ]; then
     echo "--- [Optional] Behavioral CLI Self-Tests (--with-tests) ---"
-    for cli_cmd in "ad-library --test" "apotelos test" "brand-play test" "anti-slop-linter --test" "pb19-craft-gate --test" "chroma-engine --test" "fontgen-engine --test" "envato-font-preview --test" "orchesbrand --test" "mega-downloader --test"; do
+    for cli_cmd in "ad-library --test" "apotelos test" "brand-play test" "anti-slop-linter --test" "pb19-craft-gate --test" "chroma-engine --test" "fontgen-engine --test" "envato-font-preview --test" "brand-preview --test" "orchesbrand --test" "mega-downloader --test"; do
         bin_name="${cli_cmd%% *}"
         if command -v "$bin_name" >/dev/null; then
             if out=$(PYTHONDONTWRITEBYTECODE=1 $cli_cmd 2>&1); then

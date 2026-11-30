@@ -35,6 +35,7 @@ for core_cli in \
     "chroma-engine:chroma_engine.py" \
     "fontgen-engine:fontgen_engine.py" \
     "envato-font-preview:envato_font_preview.py" \
+    "brand-preview:brand_preview.py" \
     "zcp-mount:zcp-mount"; do
     cli_name="${core_cli%%:*}"
     cli_src_file="${core_cli#*:}"

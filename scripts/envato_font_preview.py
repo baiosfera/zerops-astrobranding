@@ -29,7 +29,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-ENGINE_VERSION = "6.0"
+ENGINE_VERSION = "7.0"
+
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
 
 USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 UUID_RE = re.compile(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.IGNORECASE)
@@ -475,8 +479,8 @@ def entries_from_urls(raw_urls: List[str], texts: List[str]) -> List[Dict[str, A
                 "title_hint": "",
                 "ecosystem_label": "Selección Directa del Fundador",
                 "role_label": f"Fuente Curada #{i + 1}",
-                "body_family": "Plus Jakarta Sans",
-                "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap",
+                "body_family": "Hanken Grotesk",
+                "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&display=swap",
             })
     return entries
 
@@ -580,6 +584,9 @@ def process_batch(
     page_fetcher=fetch_page_data,
     gallery_title: str = "Sistema Tipográfico PB19 (Astro Self-Hosted WOFF2 + Envato Display)",
     web_pairs: Optional[List[Dict[str, Any]]] = None,
+    no_html: bool = False,
+    output_html: Optional[Path] = None,
+    font_manifest_path: Optional[Path] = None,
 ) -> Path:
     out_p = Path(output_dir)
     out_p.mkdir(parents=True, exist_ok=True)
@@ -641,10 +648,36 @@ def process_batch(
         except Exception as e:
             print(f"❌ Error procesando {url}: {e}", file=sys.stderr)
 
-    gallery_path = Path(output_dir) / "fontgen_preview.html"
-    generate_gallery_html(all_gallery_items, str(gallery_path), chroma_path=chroma_path, gallery_title=gallery_title, web_pairs=web_pairs)
-    manifest_out = Path(output_dir) / "manifest.json"
+    manifest_out = out_p / "manifest.json"
     manifest_out.write_text(json.dumps(all_gallery_items, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if no_html:
+        return manifest_out
+
+    from brand_preview import render_unified_preview_html
+
+    cm_data = json.loads(chroma_path.read_text(encoding="utf-8")) if (chroma_path and chroma_path.is_file()) else None
+    fm_data = json.loads(font_manifest_path.read_text(encoding="utf-8")) if (font_manifest_path and font_manifest_path.is_file()) else None
+    if fm_data is None and web_pairs:
+        fm_data = {
+            "brand": (cm_data or {}).get("brand") or "BRAND",
+            "selected_ecosystem_id": web_pairs[0].get("eco_id", "eco-1"),
+            "candidate_ecosystems": [
+                {
+                    "id": wp.get("eco_id", f"eco-{i+1}"),
+                    "name": wp.get("eco_name", wp.get("eco_id", "")),
+                    "scale_ratio": float(wp.get("scale_ratio", 1.25)),
+                    "web_pair": wp,
+                }
+                for i, wp in enumerate(web_pairs)
+            ],
+        }
+    gallery_path = (output_html or (out_p / "preview.html")).resolve()
+    gallery_path.parent.mkdir(parents=True, exist_ok=True)
+    html_out = render_unified_preview_html(
+        chroma_manifest=cm_data, font_manifest=fm_data, envato_items=all_gallery_items,
+        output_dir=gallery_path.parent, previews_dir=out_p.resolve(), title=gallery_title,
+    )
+    gallery_path.write_text(html_out, encoding="utf-8")
     return gallery_path
 
 
@@ -720,12 +753,15 @@ def run_unit_tests() -> int:
             "url": url,
         }
         mock_svg = lambda uuid, text, vid, ref: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30"><defs><clipPath id="dupclip"><rect width="10" height="10"/></clipPath></defs><path clip-path="url(#dupclip)" style="fill:#111111" d="M0 0h10v10"/></svg>'
-        gal = process_batch(entries, str(out_dir), chroma_path=cm_path, svg_fetcher=mock_svg, page_fetcher=mock_page, web_pairs=web_pairs)
-        assert gal.exists() and gal.name == "fontgen_preview.html"
+        gal_nohtml = process_batch(entries, str(tp / "previews_nohtml"), chroma_path=cm_path, svg_fetcher=mock_svg, page_fetcher=mock_page, web_pairs=web_pairs, no_html=True)
+        assert gal_nohtml.name == "manifest.json" and not (tp / "previews_nohtml" / "preview.html").exists()
+
+        gal = process_batch(entries, str(out_dir), chroma_path=cm_path, svg_fetcher=mock_svg, page_fetcher=mock_page, web_pairs=web_pairs, font_manifest_path=fm_path)
+        assert gal.exists() and gal.name == "preview.html"
+        assert not (out_dir / "fontgen_preview.html").exists()
         html_out = gal.read_text(encoding="utf-8")
         assert "#f50023" in html_out and "wp-grid" in html_out and "Source Serif 4" in html_out
-        assert "font-family:'Red Hat Display', system-ui, sans-serif" in html_out
-        assert "font-family:'Source Serif 4', serif" in html_out
+        assert "landingStage" in html_out and "Red Hat Display" in html_out
         for inline_svg in re.findall(r"<svg\b[^>]*>", html_out):
             assert 'width="' in inline_svg and 'height="' in inline_svg, f"Missing width/height in {inline_svg}"
             assert 'preserveAspectRatio="xMidYMid meet"' in inline_svg, f"Missing preserveAspectRatio in {inline_svg}"
@@ -758,6 +794,7 @@ window.addEventListener('DOMContentLoaded', () => {
         minSvgH: rects.length ? Math.min(...rects.map(r => r.height)) : 0,
       };
     };
+    document.querySelector('.tab-pill[data-view-tab="fonts"]').click();
     out.init = snap();
     const sel = document.getElementById('ecoSelect');
     sel.value = 'eco_2';
@@ -765,7 +802,7 @@ window.addEventListener('DOMContentLoaded', () => {
     out.afterEco2 = snap();
     document.getElementById('themeToggleBtn').click();
     out.afterTheme = snap();
-    document.querySelector('.tab-btn[data-eco-filter="eco-1"]').click();
+    document.querySelector('.tab-pill[data-eco-filter="eco-1"]').click();
     out.afterFilterEco1 = snap();
     const pre = document.createElement('pre');
     pre.id = '__E2E__';
@@ -789,7 +826,7 @@ window.addEventListener('DOMContentLoaded', () => {
             assert e2e["init"]["bodyBg"] != e2e["afterEco2"]["bodyBg"], f"ecoSelect did not change bodyBg: {e2e}"
             assert e2e["afterEco2"]["bodyBg"] != e2e["afterTheme"]["bodyBg"], f"themeToggleBtn did not change bodyBg: {e2e}"
             assert e2e["afterFilterEco1"]["visibleCards"] < e2e["init"]["visibleCards"], f"Eco filter tab did not reduce cards: {e2e}"
-    print(f"✅ ENVATO FONT PREVIEW v{ENGINE_VERSION} UNIT + HEADLESS CHROME E2E TESTS PASSED (lean fontgen_preview.html + SVG dimensions/fills + web pairs)")
+    print(f"✅ ENVATO FONT PREVIEW v{ENGINE_VERSION} UNIT + HEADLESS CHROME E2E TESTS PASSED (unified preview.html + --no-html + SVG dimensions/fills)")
     return 0
 
 
@@ -805,6 +842,8 @@ def main() -> int:
     parser.add_argument("--texts", default="MARCA", help="Textos separados por coma para --from-manifest o --envato-urls")
     parser.add_argument("--include-shortlist", action="store_true", help="Incluir alternativas vanguardia de shortlist_candidates")
     parser.add_argument("--title", default="Sistema Tipográfico PB19 (Astro Self-Hosted WOFF2 + Envato Display)", help="Título HTML de la galería")
+    parser.add_argument("--no-html", action="store_true", help="Extraer únicamente SVGs y manifest.json sin generar HTML")
+    parser.add_argument("--output-html", type=Path, default=None, help="Ruta explícita para el preview.html unificado")
     parser.add_argument("--test", action="store_true", help="Ejecutar pruebas unitarias offline")
     args = parser.parse_args()
 
@@ -828,8 +867,12 @@ def main() -> int:
         parser.print_help()
         return 1
 
-    gal = process_batch(items, args.out, chroma_path=args.chroma, gallery_title=args.title, web_pairs=web_pairs or None)
-    print(f"✅ Galería PB19 Astro WOFF2 + Envato v{ENGINE_VERSION} generada en: {gal}")
+    gal = process_batch(
+        items, args.out, chroma_path=args.chroma, gallery_title=args.title,
+        web_pairs=web_pairs or None, no_html=args.no_html,
+        output_html=args.output_html, font_manifest_path=args.from_manifest,
+    )
+    print(f"✅ Envato Font Preview v{ENGINE_VERSION} generado en: {gal}")
     return 0
 
 

@@ -28,8 +28,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+_LIB_DIR = _SCRIPTS_DIR / "lib"
+for _p in (str(_LIB_DIR), str(_SCRIPTS_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
-ENGINE_VERSION = "8.2"
+from oraculo_morphology import (  # noqa: E402
+    build_corner_shape_supports_css,
+    build_dtcg_morphology_tokens,
+    build_morphology_css_vars,
+    compile_design_dna,
+    extract_metaphysical_signature,
+)
+
+
+ENGINE_VERSION = "9.0"
 
 
 BANNED_SLOP_HEXES = {
@@ -1036,8 +1050,17 @@ def _dtcg_color_obj(tok: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def build_dtcg_3_layer_tokens(selected: Dict[str, Any], geom: Dict[str, Any]) -> Dict[str, Any]:
+def build_dtcg_3_layer_tokens(selected: Dict[str, Any], geom: Dict[str, Any], design_dna: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     lt, dk = selected["themes"]["light"], selected["themes"]["dark"]
+    comp: Dict[str, Any] = {
+        "radius_card": {"$type": "dimension", "$value": {"value": int(re.sub(r"[^0-9]", "", str(geom.get("radius_card", "12px"))) or 12), "unit": "px"}},
+        "radius_control": {"$type": "dimension", "$value": {"value": int(re.sub(r"[^0-9]", "", str(geom.get("radius_control", "8px"))) or 8), "unit": "px"}},
+        "elevation_style": {"$type": "string", "$value": geom["elevation_style"]},
+        "color_strategy": {"$type": "string", "$value": selected.get("color_strategy", geom["color_strategy"])},
+        "proportion": {"$type": "string", "$value": "60-30-10"},
+    }
+    if design_dna:
+        comp["morphology"] = build_dtcg_morphology_tokens(design_dna)
     return {
         "$schema": "https://www.designtokens.org/tr/2025.10/format/",
         "color": {
@@ -1065,13 +1088,7 @@ def build_dtcg_3_layer_tokens(selected: Dict[str, Any], geom: Dict[str, Any]) ->
                 "info": {"$value": "{color.primitive.light.feedback_info}"},
             },
         },
-        "component": {
-            "radius_card": {"$type": "dimension", "$value": {"value": int(str(geom["radius_card"]).replace("px", "")), "unit": "px"}},
-            "radius_control": {"$type": "dimension", "$value": {"value": int(str(geom["radius_control"]).replace("px", "")), "unit": "px"}},
-            "elevation_style": {"$type": "string", "$value": geom["elevation_style"]},
-            "color_strategy": {"$type": "string", "$value": selected.get("color_strategy", geom["color_strategy"])},
-            "proportion": {"$type": "string", "$value": "60-30-10"},
-        },
+        "component": comp,
         "resolver": {
             "modifiers": {
                 "theme": {"contexts": {"light": {"ref": "#/color/primitive/light"}, "dark": {"ref": "#/color/primitive/dark"}}}
@@ -1103,7 +1120,7 @@ def build_brandfont_export(brand: str, vslug: str, arch: str, ecosystems: List[D
     return {"id": (vslug or brand).lower(), "name": brand.upper(), "archetype": arch, "ecosystems": bf_ecos}
 
 
-def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom: Dict[str, Any]) -> Dict[str, Any]:
+def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom: Dict[str, Any], design_dna: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     d, lt = selected["themes"]["dark"], selected["themes"]["light"]
     default_mode = selected.get("recommended_mode", "light")
     root_src, alt_src, alt_attr = (lt, d, '[data-theme="dark"]') if default_mode == "light" else (d, lt, '[data-theme="light"]')
@@ -1115,20 +1132,27 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
     else:
         elev_rule = "--elevation-card: var(--brand-shadow-card), var(--brand-surface-highlight); --card-border: 1px solid color-mix(in oklch, var(--brand-muted) 22%, transparent);"
 
+    dna = design_dna or compile_design_dna({"has_oraculo": False}, vertical_archetype=arch, surface_geometry_override=geom)
+    gr = dna.get("gradient_dna") or {}
+    el = dna.get("elevation_and_light") or {}
+    cg = dna.get("corner_geometry") or {}
+
     def _mv(src: Dict[str, Any], is_dark: bool) -> str:
         delta = "0.07" if is_dark else "-0.06"
-        shadow_card = (
+        ms = "dark" if is_dark else "light"
+        shadow_card = el.get(f"shadow_card_{ms}") or (
             "0 1px 2px color-mix(in oklch, #000000 48%, transparent), 0 18px 40px -16px color-mix(in oklch, var(--brand-primary) 24%, #000000)"
             if is_dark
             else "0 1px 2px color-mix(in oklch, var(--brand-text) 8%, transparent), 0 18px 40px -16px color-mix(in oklch, var(--brand-primary) 16%, transparent)"
         )
-        surf_hi = (
+        surf_hi = el.get(f"surface_highlight_{ms}") or (
             "inset 0 1px 0 color-mix(in oklch, var(--brand-text) 16%, transparent)"
             if is_dark
             else "inset 0 1px 0 color-mix(in oklch, #ffffff 85%, transparent)"
         )
-        glow_pct = "24%" if is_dark else "16%"
-        hero_pct = "15%" if is_dark else "11%"
+        hero_grad = gr.get(f"hero_gradient_{ms}") or f"linear-gradient(145deg in oklch, color-mix(in oklch, var(--brand-primary) {'15%' if is_dark else '11%'}, var(--brand-surface)), var(--brand-bg) 72%)"
+        cta_grad = gr.get(f"cta_gradient_{ms}") or "linear-gradient(135deg in oklch, var(--brand-primary), color-mix(in oklch, var(--brand-accent) 34%, var(--brand-primary)))"
+        glow_rad = gr.get(f"glow_radial_{ms}") or f"radial-gradient(ellipse 85% 55% at 50% 0%, color-mix(in oklch, var(--brand-primary) {'24%' if is_dark else '16%'}, transparent), transparent 72%)"
         return (
             f"  color-scheme: {'dark' if is_dark else 'light'};\n"
             f"  --brand-primary: {src['primary']['$value']};\n"
@@ -1144,9 +1168,9 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
             f"  --brand-text: {src['text_primary']['$value']};\n"
             f"  --brand-text-body: {src['text_body']['$value']};\n"
             f"  --brand-muted: {src['text_muted']['$value']};\n"
-            f"  --brand-gradient-hero: linear-gradient(145deg in oklch, color-mix(in oklch, var(--brand-primary) {hero_pct}, var(--brand-surface)), var(--brand-bg) 72%);\n"
-            f"  --brand-gradient-cta: linear-gradient(135deg in oklch, var(--brand-primary), color-mix(in oklch, var(--brand-accent) 34%, var(--brand-primary)));\n"
-            f"  --brand-glow-radial: radial-gradient(ellipse 85% 55% at 50% 0%, color-mix(in oklch, var(--brand-primary) {glow_pct}, transparent), transparent 72%);\n"
+            f"  --brand-gradient-hero: {hero_grad};\n"
+            f"  --brand-gradient-cta: {cta_grad};\n"
+            f"  --brand-glow-radial: {glow_rad};\n"
             f"  --brand-surface-highlight: {surf_hi};\n"
             f"  --brand-shadow-card: {shadow_card};\n"
             f"  --feedback-success: {src['feedback_success']['$value']};\n"
@@ -1166,10 +1190,13 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
         "  --radius-card: var(--brand-radius-card);\n  --radius-control: var(--brand-radius-control);\n}"
     )
     bslug = re.sub(r"[^a-z0-9-]+", "-", brand_slug.lower()).strip("-") or "default"
+    morph_vars = build_morphology_css_vars(dna, is_dark=(default_mode == "dark"))
+    corner_supports = build_corner_shape_supports_css(dna)
     css_root = (
-        f"/* Default: {default_mode} | Strategy: {selected.get('color_strategy')} | Profile: {arch} */\n"
+        f"/* Default: {default_mode} | Strategy: {selected.get('color_strategy')} | Profile: {arch} | Corner: {cg.get('corner_shape', 'round')} */\n"
         f":root,\n[data-brand=\"{bslug}\"] {{\n"
-        f"  --brand-radius-card: {geom['radius_card']};\n  --brand-radius-control: {geom['radius_control']};\n  {elev_rule}\n"
+        f"  {elev_rule}\n"
+        + morph_vars + "\n"
         + _mv(root_src, default_mode == "dark") + "}\n"
         f"[data-brand=\"{bslug}\"]{alt_attr},\n{alt_attr} {{\n"
         + _mv(alt_src, default_mode != "dark") + "}\n"
@@ -1180,6 +1207,7 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
         "  h1, h2, h3 { color: var(--brand-text); }\n"
         "  a { text-underline-offset: 0.22em; text-decoration-thickness: 1.5px; }\n"
         "}\n"
+        + corner_supports + "\n"
         "::selection { background-color: color-mix(in oklch, var(--brand-primary) 24%, transparent); color: var(--brand-text); }\n"
         ":focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }\n"
         "@media (prefers-contrast: more) { :root { --card-border: 1px solid var(--brand-text); } }"
@@ -1213,142 +1241,9 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
 # -----------------------------------------------------------------------------
 
 def render_chroma_preview_html(manifest: Dict[str, Any]) -> str:
-    brand_esc = html_lib.escape(str(manifest.get("brand", "BRAND")))
-    vslug = html_lib.escape(str(manifest.get("vertical_slug") or manifest.get("brand", "")))
-    sel_id = manifest.get("selected_ecosystem_id")
-    default_mode = str(manifest.get("recommended_mode") or "dark").lower()
-    if default_mode not in ("dark", "light"):
-        default_mode = "dark"
-    geom = manifest.get("surface_geometry") or {"radius_card": "10px", "radius_control": "6px"}
-    rc = html_lib.escape(str(geom.get("radius_card", "10px")))
-    rbtn = html_lib.escape(str(geom.get("radius_control", "6px")))
+    from brand_preview import render_unified_preview_html
 
-    cards_html = []
-    for eco in manifest.get("ecosystems", []):
-        eid = html_lib.escape(str(eco["id"]))
-        is_sel = eco["id"] == sel_id
-        rec = str(eco.get("recommended_mode", "light")).upper()
-        strat = html_lib.escape(str(eco.get("color_strategy", "Committed")))
-        panes = []
-        for mn in ("dark", "light"):
-            t = eco["themes"][mn]
-            au = eco["audit"][mn]
-            bg, sf, el, bd = t["background"]["hex"], t["surface"]["hex"], t["surface_elevated"]["hex"], t["border_subtle"]["hex"]
-            tx, mu = t["text_primary"]["hex"], t["text_muted"]["hex"]
-            pr, on_p = t["primary"]["hex"], t["on_primary"]["hex"]
-            ac, on_a = t["accent"]["hex"], t["on_accent"]["hex"]
-            shadow_c = (
-                f"0 2px 6px rgba(0,0,0,.45), 0 18px 36px -14px color-mix(in oklch, {pr} 28%, #000000), inset 0 1px 0 rgba(255,255,255,.12)"
-                if mn == "dark"
-                else f"0 2px 6px rgba(15,23,42,.07), 0 18px 36px -16px color-mix(in oklch, {pr} 22%, transparent), inset 0 1px 0 rgba(255,255,255,.88)"
-            )
-            hero_bg = f"radial-gradient(ellipse 85% 60% at 50% 0%, color-mix(in oklch, {pr} {'24%' if mn == 'dark' else '16%'}, transparent), transparent 72%), {bg}"
-            surf_bg = f"linear-gradient(155deg in oklch, color-mix(in oklch, {pr} {'14%' if mn == 'dark' else '8%'}, {sf}), {sf} 74%)"
-            cta_bg = f"linear-gradient(135deg in oklch, {pr}, color-mix(in oklch, {ac} 30%, {pr}))"
-            sw_keys = [("bg", bg), ("surf", sf), ("elev", el), ("prim", pr), ("acc", ac), ("txt", tx), ("mut", mu)]
-            sw_strip = "".join(
-                f'<span class="sw-pill" style="border-color:{bd}" title="{lbl}: {hx}"><i style="background:{hx}"></i><b>{lbl}</b> {hx}</span>'
-                for lbl, hx in sw_keys
-            )
-            panes.append(f"""
-            <div class="mode-view" data-mode="{mn}" style="background:{hero_bg};color:{tx};border:1px solid {bd};border-radius:{rc}">
-              <div class="surface-card" style="background:{surf_bg};border:1px solid {bd};border-radius:{rc};box-shadow:{shadow_c}">
-                <div class="card-top">
-                  <span class="eyebrow" style="color:{ac};border:1px solid color-mix(in oklch, {ac} 35%, {bd})">{vslug} · {mn.upper()}</span>
-                  <span class="metrics" style="color:{mu}">WCAG {au['body_to_bg_ratio']}:1 · Btn {au['button_to_bg_ratio']}:1 · Lc {au['body_lc']}</span>
-                </div>
-                <h3>Dirección de arte con profundidad real</h3>
-                <p style="color:{mu}">Contraste verificado en OKLCH, jerarquía de superficies y lectura sostenida en modo claro y oscuro.</p>
-                <div class="cta-row">
-                  <span class="btn-solid" style="background:{cta_bg};color:{on_p};border-radius:{rbtn};box-shadow:0 8px 20px -6px color-mix(in oklch, {pr} 55%, transparent)">Acción primaria</span>
-                  <span class="btn-acc" style="background:{ac};color:{on_a};border-radius:{rbtn}">Acento</span>
-                  <span class="btn-ghost" style="color:{tx};border:1px solid {bd};border-radius:{rbtn}">Secundario</span>
-                </div>
-                <div class="z2-strip" style="background:{el};border:1px solid {bd};border-radius:{rbtn}">
-                  <span style="color:{mu}">Z2 Elevado</span>
-                  <span class="fb"><i style="color:{t['feedback_success']['hex']}">●</i> OK <i style="color:{t['feedback_warning']['hex']}">●</i> Aviso <i style="color:{t['feedback_error']['hex']}">●</i> Error</span>
-                </div>
-              </div>
-              <div class="sw-strip">{sw_strip}</div>
-            </div>""")
-
-        cards_html.append(f"""
-        <article class="eco-card{' selected' if is_sel else ''}" data-eco-id="{eid}">
-          <div class="eco-head">
-            <h2>{html_lib.escape(eco['name'])}</h2>
-            <span class="tag">{'ACTIVO · ' if is_sel else ''}Rec: {rec} · {strat}</span>
-          </div>
-          {''.join(panes)}
-        </article>""")
-
-    return f"""<!DOCTYPE html>
-<html lang="es" data-view-mode="{default_mode}">
-<head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Chroma v{ENGINE_VERSION} — {vslug} ({brand_esc})</title>
-<style>
-  * {{ box-sizing:border-box; margin:0; padding:0; }}
-  body {{ font-family:system-ui,-apple-system,sans-serif; background:#0d0f13; color:#eceef2; padding:22px; }}
-  body.achromatic-sim {{ filter:grayscale(1); }}
-  .wrap {{ max-width:1420px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }}
-  .topbar {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding-bottom:12px; border-bottom:1px solid #242833; }}
-  .topbar h1 {{ font-size:20px; }}
-  .topbar p {{ font-size:12px; color:#969dad; margin-top:3px; }}
-  .ctrls {{ display:flex; gap:8px; }}
-  .btn {{ background:#1b1f28; color:#e2e6ef; border:1px solid #323846; border-radius:999px; padding:7px 14px; font-size:12px; font-weight:600; cursor:pointer; }}
-  .btn.active {{ background:#eceef2; color:#111318; border-color:#eceef2; }}
-  .grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(390px, 1fr)); gap:16px; }}
-  .eco-card {{ background:#14171e; border:1px solid #252a36; border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:10px; }}
-  .eco-card.selected {{ border-color:#8b95a8; }}
-  .eco-head {{ display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }}
-  .eco-head h2 {{ font-size:15px; line-height:1.25; }}
-  .tag {{ font-size:10px; font-weight:700; padding:3px 9px; border-radius:999px; background:#212632; color:#d8dde8; white-space:nowrap; }}
-  .mode-view {{ display:none; padding:14px; flex-direction:column; gap:12px; }}
-  html[data-view-mode="dark"] .mode-view[data-mode="dark"],
-  html[data-view-mode="light"] .mode-view[data-mode="light"] {{ display:flex; }}
-  .surface-card {{ padding:16px; display:flex; flex-direction:column; gap:10px; }}
-  .card-top {{ display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }}
-  .eyebrow {{ font-size:10px; font-weight:700; padding:2px 8px; border-radius:999px; text-transform:uppercase; letter-spacing:.04em; }}
-  .metrics {{ font-family:ui-monospace,monospace; font-size:10px; }}
-  .surface-card h3 {{ font-size:17px; line-height:1.22; }}
-  .surface-card p {{ font-size:12px; line-height:1.45; }}
-  .cta-row {{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }}
-  .btn-solid, .btn-acc, .btn-ghost {{ font-size:12px; font-weight:700; padding:7px 13px; display:inline-block; }}
-  .z2-strip {{ padding:7px 10px; display:flex; justify-content:space-between; align-items:center; font-size:11px; gap:8px; flex-wrap:wrap; }}
-  .fb i {{ font-style:normal; margin-left:6px; }}
-  .sw-strip {{ display:flex; flex-wrap:wrap; gap:5px; }}
-  .sw-pill {{ display:inline-flex; align-items:center; gap:4px; font-size:10px; font-family:ui-monospace,monospace; padding:3px 6px; border-radius:6px; border:1px solid; opacity:.92; }}
-  .sw-pill i {{ width:10px; height:10px; border-radius:3px; display:inline-block; }}
-</style>
-</head>
-<body>
-<div class="wrap">
-  <header class="topbar">
-    <div>
-      <h1>Chroma v{ENGINE_VERSION} — {vslug} ({brand_esc})</h1>
-      <p>Fuente: {html_lib.escape(str(manifest.get('source_ssot', '')))} · {len(manifest.get('ecosystems', []))} mundos OKLCH · WCAG AAA + APCA + Profundidad PB19</p>
-    </div>
-    <div class="ctrls">
-      <button type="button" class="btn{' active' if default_mode == 'light' else ''}" id="modeToggleBtn">Modo: {default_mode.upper()}</button>
-      <button type="button" class="btn" id="achromBtn">Acromático (C=0)</button>
-    </div>
-  </header>
-  <main class="grid">{''.join(cards_html)}</main>
-</div>
-<script>
-const root = document.documentElement;
-const mBtn = document.getElementById('modeToggleBtn');
-mBtn?.addEventListener('click', () => {{
-  const next = root.getAttribute('data-view-mode') === 'dark' ? 'light' : 'dark';
-  root.setAttribute('data-view-mode', next);
-  mBtn.textContent = 'Modo: ' + next.toUpperCase();
-  mBtn.classList.toggle('active', next === 'light');
-}});
-const aBtn = document.getElementById('achromBtn');
-aBtn?.addEventListener('click', () => aBtn.classList.toggle('active', document.body.classList.toggle('achromatic-sim')));
-</script>
-</body>
-</html>"""
+    return render_unified_preview_html(chroma_manifest=manifest)
 
 
 # -----------------------------------------------------------------------------
@@ -1427,6 +1322,15 @@ def generate_chroma_manifest(
     arch = signals["vertical_archetype"]
     base_geom = SURFACE_GEOMETRY_PROFILES.get(arch, SURFACE_GEOMETRY_PROFILES["editorial_brand"])
     geom = {**base_geom, **(override_geom or {})}
+    oraculo_sig = extract_metaphysical_signature(brief_path=brief_path, shards_path=shards_path) if (brief_path or shards_path) else {"has_oraculo": False}
+    design_dna = compile_design_dna(oraculo_sig, vertical_archetype=arch, surface_geometry_override=override_geom, brand_seed=brand_upper)
+    cg = design_dna["corner_geometry"]
+    el = design_dna["elevation_and_light"]
+    gr = design_dna["gradient_dna"]
+    ly = design_dna["layout_and_spacing"]
+    geom["radius_card"] = cg["radius_card"]
+    geom["radius_control"] = cg["radius_control"]
+    geom["elevation_style"] = el["elevation_style"]
     vslug_final = vertical_slug or signals.get("vertical_slug") or brand_upper.lower()
 
     manifest: Dict[str, Any] = {
@@ -1438,10 +1342,24 @@ def generate_chroma_manifest(
             "radius_card": geom["radius_card"],
             "radius_control": geom["radius_control"],
             "elevation_style": geom["elevation_style"],
+            "corner_shape": cg["corner_shape"],
+            "button_style": cg["button_style"],
+            "shadow_depth": el["shadow_depth"],
+            "shadow_angle_deg": el["shadow_angle_deg"],
+            "gradient_strategy": gr["strategy"],
+            "gradient_angle_deg": gr["angle_deg"],
+            "layout_archetype": ly["layout_archetype"],
+            "density": ly["density"],
+            "space_section": ly["space_section"],
+            "card_padding": ly["card_padding"],
+            "container_max": ly["container_max"],
+            "prose_measure": ly["prose_measure"],
             "proportion": "60-30-10",
             "rule": "single_elevation_border_or_shadow_never_both",
         },
-        "engine": f"chroma_engine.py v{ENGINE_VERSION} (Full-Spectrum Art-Direction-First + OKLCH Depth + W3C DTCG 2025.10)",
+        "design_dna": design_dna,
+        **({"oraculo_signature": oraculo_sig} if oraculo_sig.get("has_oraculo") else {}),
+        "engine": f"chroma_engine.py v{ENGINE_VERSION} (Full-Spectrum Art-Direction-First + 8D Oráculo Morphology + OKLCH Depth + W3C DTCG 2025.10)",
         "color_space": "oklch",
         "selected_ecosystem_id": selected["id"],
         "recommended_mode": selected.get("recommended_mode", "light"),
@@ -1450,7 +1368,7 @@ def generate_chroma_manifest(
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "ecosystems": ecosystems,
         "themes": selected["themes"],
-        "dtcg_tokens": build_dtcg_3_layer_tokens(selected, geom),
+        "dtcg_tokens": build_dtcg_3_layer_tokens(selected, geom, design_dna=design_dna),
         "brandfont_export": build_brandfont_export(brand_upper, vslug_final, arch, ecosystems),
         "accessibility_audit": {
             "wcag_2_2_compliance": {
@@ -1466,7 +1384,7 @@ def generate_chroma_manifest(
             },
             "achromatic_audit": sel_audit["achromatic_audit"],
         },
-        "css_integration": build_css_blocks(selected, brand_slug=vslug_final, arch=arch, geom=geom),
+        "css_integration": build_css_blocks(selected, brand_slug=vslug_final, arch=arch, geom=geom, design_dna=design_dna),
     }
     if vslug_final:
         manifest["vertical_slug"] = vslug_final
@@ -1600,16 +1518,19 @@ def run_unit_tests() -> int:
                         assert tok["hex"].lower() not in BANNED_SLOP_HEXES
         css_all = m_spec["css_integration"]["css_variables_root"]
         assert "--brand-text-body" in css_all and "@layer base" in css_all, "Tailwind v4 cascade protection + prose token required"
+        assert "@supports (corner-shape: round)" in css_all, "corner-shape progressive enhancement required"
+        assert "morphology" in m_ow["dtcg_tokens"]["component"]
+        assert m_ow["design_dna"]["corner_geometry"]["corner_shape"] != m_of["design_dna"]["corner_geometry"]["corner_shape"] or m_ow["design_dna"]["gradient_dna"]["strategy"] != m_of["design_dna"]["gradient_dna"]["strategy"]
 
         html_out = render_chroma_preview_html(m_spec)
-        assert f"Chroma v{ENGINE_VERSION}" in html_out and "achromBtn" in html_out and "modeToggleBtn" in html_out
+        assert "landingStage" in html_out and "achromBtn" in html_out and "themeToggleBtn" in html_out
         if shutil.which("node"):
             for i, s_body in enumerate(re.findall(r"<script[^>]*>(.*?)</script>", html_out, re.S)):
                 js_tmp = tp / f"chroma_{i}.js"
                 js_tmp.write_text(s_body, encoding="utf-8")
                 res = subprocess.run(["node", "--check", str(js_tmp)], capture_output=True, text=True)
                 assert res.returncode == 0, res.stderr
-    print(f"✅ CHROMA ENGINE v{ENGINE_VERSION} UNIT TESTS PASSED (Full 360° OKLCH spectrum, 6 ecosystems, PB19 depth tokens, lean preview)")
+    print(f"✅ CHROMA ENGINE v{ENGINE_VERSION} UNIT TESTS PASSED (Full 360° OKLCH spectrum, 8D Oráculo DNA, DTCG 2025.10 + unified preview)")
     return 0
 
 
@@ -1662,8 +1583,9 @@ def main() -> int:
     out_dir = (args.output_dir or Path.cwd()).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "chroma_manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    (out_dir / "chroma_preview.html").unlink(missing_ok=True)
     if not args.no_preview:
-        (out_dir / "chroma_preview.html").write_text(render_chroma_preview_html(manifest), encoding="utf-8")
+        (out_dir / "preview.html").write_text(render_chroma_preview_html(manifest), encoding="utf-8")
 
     audit = manifest["accessibility_audit"]
     print(f"✅ CHROMA ENGINE v{ENGINE_VERSION} COMPLETED FOR: {manifest['brand']}/{manifest.get('vertical_slug', 'root')} (source={manifest['source_ssot']}, selected={manifest['selected_ecosystem_id']}, default={manifest['recommended_mode']})")

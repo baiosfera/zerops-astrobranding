@@ -268,7 +268,8 @@ link_bin() {
     "mega-downloader:mega_downloader.py" \
     "chroma-engine:chroma_engine.py" \
     "fontgen-engine:fontgen_engine.py" \
-    "envato-font-preview:envato_font_preview.py"; do
+    "envato-font-preview:envato_font_preview.py" \
+    "brand-preview:brand_preview.py"; do
     local bin_name="${pair%%:*}"
     local script_name="${pair#*:}"
     if [ -f "$CATALOG_DIR/scripts/$script_name" ]; then
