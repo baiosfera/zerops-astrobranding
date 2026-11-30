@@ -323,7 +323,7 @@ def render_unified_preview_html(
         svg_raw = v.get("svgContent") or ""
         svg_inline = _sanitize_svg(svg_raw, f"ev_{idx}", default_fill=init_vars["--brand-primary"], label=f"{item.get('title', 'Font')} — {item.get('text', brand)}")
         if uuid and uuid not in svg_by_uuid:
-            svg_by_uuid[uuid] = svg_raw
+            svg_by_uuid[uuid] = _sanitize_svg(svg_raw, f"logo_{idx}", default_fill=init_vars["--brand-primary"], label=f"{item.get('title', 'Font')} — {item.get('text', brand)}")
         rel_svg = html_lib.escape(svg_rel_prefix + str(v.get("filename") or ""))
         u_url = html_lib.escape(str(item.get("url") or "#"))
         f_title = html_lib.escape(str(item.get("title") or "Fuente Envato"))
