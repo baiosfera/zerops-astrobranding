@@ -39,11 +39,12 @@ from oraculo_morphology import (  # noqa: E402
     build_dtcg_morphology_tokens,
     build_morphology_css_vars,
     compile_design_dna,
+    compile_design_dna_variants,
     extract_metaphysical_signature,
 )
 
 
-ENGINE_VERSION = "9.0"
+ENGINE_VERSION = "9.1"
 
 
 BANNED_SLOP_HEXES = {
@@ -904,7 +905,7 @@ def _synthesize_fallback_ecosystems(
         for el in order_els:
             if el not in seen_els:
                 seen_els.append(el)
-        el1, el3, el4, el5 = seen_els[0], seen_els[1], seen_els[2], seen_els[3]
+        el1, el2, el3, el4, el5 = seen_els[0], seen_els[1], seen_els[2], seen_els[3], seen_els[4]
 
         oraculo_accents = {
             "Water": ((36.0,  0.76, 0.115), (32.0,  0.40, 0.115)),  # Forged copper & roasted terracotta
@@ -949,11 +950,12 @@ def _synthesize_fallback_ecosystems(
         chart_axis = " · ".join([p for p in (f"Yong Shen {ys}" if ys else "", f"DM {sig.get('bazi_day_master')}" if sig.get("bazi_day_master") else "", f"Nakshatra {sig.get('nakshatra')}" if sig.get("nakshatra") else "", f"Sol {sig.get('sun_sign')}" if sig.get("sun_sign") else "") if p]) or "Síntesis Oráculo"
         raw_ecos = [
             _oraculo_world(el1, 0, "dark" if el1 in ("Water", "Metal", "Air") else "light", "Committed", chart_axis),
-            _oraculo_world(el3, 1, "light" if el3 in ("Earth", "Wood", "Fire") else "dark", "Committed", f"Contrapeso {el3}"),
-            _oraculo_world(el4, 2, "dark", "Full Palette", f"Armonía {el4}"),
-            _oraculo_world(el5, 3, "light", "Full Palette", f"Expansión {el5}"),
+            _oraculo_world(el2, 1, "light" if el2 in ("Earth", "Wood", "Fire") else "dark", "Committed", f"Contrapeso {el2}"),
+            _oraculo_world(el3, 2, "dark", "Full Palette", f"Armonía {el3}"),
+            _oraculo_world(el4, 3, "light", "Full Palette", f"Expansión {el4}"),
+            _oraculo_world(el5, 4, "dark" if el5 in ("Water", "Metal", "Air") else "light", "Committed", f"Síntesis {el5}"),
             {
-                "id": "eco_5_oraculo_monochrome",
+                "id": "eco_6_oraculo_monochrome",
                 "name": "Monolito Arquitectónico (Obsidiana & Alabastro)",
                 "recommended_mode": "dark",
                 "color_strategy": "Restrained",
@@ -984,7 +986,11 @@ def _synthesize_fallback_ecosystems(
             "architectural_b2b":     [(200.0, 38.0, "Petróleo Arquitectónico & Cobre"), (72.0, 250.0, "Ámbar Ejecutivo & Índigo"), (322.0, 70.0, "Berenjena Sobria & Champán"), (120.0, 34.0, "Oliva Mineral & Terracota")],
             "editorial_brand":       [(72.0, 322.0, "Ámbar Bruñido & Obsidiana"), (198.0, 34.0, "Petróleo Abisal & Cobre"), (322.0, 68.0, "Berenjena Imperial & Champán"), (36.0, 154.0, "Terracota Mineral & Basalto")],
         }
-        pool = spectrum_pools.get(arch, spectrum_pools["editorial_brand"])
+        pool = list(spectrum_pools.get(arch, spectrum_pools["editorial_brand"]))
+        if len(pool) < 5:
+            comp_h = (pool[0][0] + 150.0) % 360.0
+            comp_a = (pool[0][1] + 90.0) % 360.0
+            pool.append((comp_h, comp_a, "Contraste Complementario"))
         raw_ecos = []
         for slot_i, (bh, ah, title_lbl) in enumerate(pool):
             hv = (bh + (h_shift * 0.35 if slot_i == 0 else 0.0)) % 360.0
@@ -1020,7 +1026,7 @@ def _synthesize_fallback_ecosystems(
                 },
             })
         raw_ecos.append({
-            "id": f"eco_5_{arch[:8].rstrip('_')}_monochrome",
+            "id": f"eco_6_{arch[:8].rstrip('_')}_monochrome",
             "name": "Monolito Suizo (Obsidiana & Hueso)",
             "recommended_mode": "dark",
             "color_strategy": "Restrained",
@@ -1266,6 +1272,7 @@ def generate_chroma_manifest(
     sibling_workspaces_dir: Optional[Path] = None,
     output_dir: Optional[Path] = None,
     spec_path: Optional[Path] = None,
+    dna_variant_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     brand_upper = re.sub(r"[^a-zA-Z0-9_-]+", "", brand.strip()).upper() or "BRAND"
     signals = extract_inputs(brief_path, shards_path, vertical_json_path, brand_brief_path, vertical_slug=vertical_slug)
@@ -1323,7 +1330,8 @@ def generate_chroma_manifest(
     base_geom = SURFACE_GEOMETRY_PROFILES.get(arch, SURFACE_GEOMETRY_PROFILES["editorial_brand"])
     geom = {**base_geom, **(override_geom or {})}
     oraculo_sig = extract_metaphysical_signature(brief_path=brief_path, shards_path=shards_path) if (brief_path or shards_path) else {"has_oraculo": False}
-    design_dna = compile_design_dna(oraculo_sig, vertical_archetype=arch, surface_geometry_override=override_geom, brand_seed=brand_upper)
+    dna_variants = compile_design_dna_variants(oraculo_sig, vertical_archetype=arch, surface_geometry_override=override_geom, brand_seed=brand_upper)
+    design_dna = next((v for v in dna_variants if v.get("id") == dna_variant_id), dna_variants[0]) if dna_variant_id else dna_variants[0]
     cg = design_dna["corner_geometry"]
     el = design_dna["elevation_and_light"]
     gr = design_dna["gradient_dna"]
@@ -1358,6 +1366,7 @@ def generate_chroma_manifest(
             "rule": "single_elevation_border_or_shadow_never_both",
         },
         "design_dna": design_dna,
+        "design_dna_variants": dna_variants,
         **({"oraculo_signature": oraculo_sig} if oraculo_sig.get("has_oraculo") else {}),
         "engine": f"chroma_engine.py v{ENGINE_VERSION} (Full-Spectrum Art-Direction-First + 8D Oráculo Morphology + OKLCH Depth + W3C DTCG 2025.10)",
         "color_space": "oklch",
@@ -1462,7 +1471,7 @@ def run_unit_tests() -> int:
         m_seed = generate_chroma_manifest("SEEDBRAND", seed_hex="#1d4ed8")
         assert m_seed["themes"]["light"]["primary"]["hex"] == "#1d4ed8"
         m_fb = generate_chroma_manifest("ACME", vertical_slug="acme-consulting")
-        assert len(m_fb["ecosystems"]) == 5 and m_fb["inputs_used"]["has_oraculo"] is False
+        assert len(m_fb["ecosystems"]) == 6 and m_fb["inputs_used"]["has_oraculo"] is False
         fb_hues = [e["themes"]["dark"]["primary"]["components"]["hue"] for e in m_fb["ecosystems"][:4]]
         assert len(set(round(h / 20.0) for h in fb_hues)) >= 3, f"Fallback worlds must span distinct hue regions: {fb_hues}"
 
@@ -1498,7 +1507,9 @@ def run_unit_tests() -> int:
         }), encoding="utf-8")
         m_ow = generate_chroma_manifest("CHARTW", shards_path=sh_water)
         m_of = generate_chroma_manifest("CHARTF", shards_path=sh_fire)
-        assert len(m_ow["ecosystems"]) == 5 and m_ow["inputs_used"]["has_oraculo"] is True
+        assert len(m_ow["ecosystems"]) == 6 and m_ow["inputs_used"]["has_oraculo"] is True
+        assert len(m_fb["ecosystems"]) == 6
+        assert len(m_ow["design_dna_variants"]) == 6
         assert 180.0 <= m_ow["themes"]["dark"]["primary"]["components"]["hue"] <= 220.0, "Water chart must synthesize Abyssal Petrol without hue-range ban!"
         assert m_ow["themes"]["dark"]["primary"]["hex"] != m_of["themes"]["dark"]["primary"]["hex"]
 
@@ -1551,6 +1562,7 @@ def main() -> int:
     parser.add_argument("--mode", default="auto", choices=["auto", "synthesize", "brief"])
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--eco", default=None)
+    parser.add_argument("--dna-variant", default=None, help="Select specific design_dna_variants ID")
     parser.add_argument("--no-preview", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--test", action="store_true")
@@ -1575,6 +1587,7 @@ def main() -> int:
         sibling_workspaces_dir=args.sibling_workspaces_dir,
         output_dir=args.output_dir,
         spec_path=args.spec,
+        dna_variant_id=args.dna_variant,
     )
     if args.dry_run:
         print(json.dumps(manifest, indent=2, ensure_ascii=False))

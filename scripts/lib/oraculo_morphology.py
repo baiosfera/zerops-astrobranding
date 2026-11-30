@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-ENGINE_VERSION = "1.0"
+ENGINE_VERSION = "2.0"
 
 _SIGN_MAP = {
     "aries": "Aries", "tauro": "Taurus", "taurus": "Taurus", "géminis": "Gemini",
@@ -746,22 +746,22 @@ def compile_design_dna(
         angle_deg = geom.get("primary_angle_deg") if geom.get("primary_angle_deg") is not None else 22.5
         phi = geom.get("golden_ratio") or 1.618
 
-        # 1. Corner Geometry & Button Style (Element + BaZi DM + Venus + Numerology)
+        # 1. Corner Geometry & Button Style (Smooth refined defaults; bevel reserved for faceted variant)
         if 22 in masters or dm_el == "Metal" or dom_el == "Earth" or venus in ("Capricorn", "Virgo"):
-            corner_shape = "bevel"
+            corner_shape = "round" if dom_el == "Earth" else "squircle"
             btn_style = "solid_bevel_glow" if "chitra" in nak or 22 in masters else "monolith_slab"
-            r_card_num = 10 + (int(sun_lon) % 5)
-            r_ctrl_num = 6 + (lp % 4)
+            r_card_num = 14 + (int(sun_lon) % 4)
+            r_ctrl_num = 8 + (lp % 4)
         elif dom_el == "Water" or venus in ("Pisces", "Cancer", "Libra", "Taurus"):
             corner_shape = "squircle"
             btn_style = "pill_luminous" if lp in (2, 3, 6, 9) else "squircle_tactile"
             r_card_num = 16 + (int(sun_lon) % 7)
             r_ctrl_num = 999 if btn_style == "pill_luminous" else 12 + (lp % 5)
         elif dom_el == "Air" or 11 in masters or lp == 7:
-            corner_shape = "notch" if lp in (7, 11) else "bevel"
+            corner_shape = "superellipse(1.6)" if lp in (7, 11) else "round"
             btn_style = "split_frame" if lp in (7, 11) else "outlined_magnetic"
-            r_card_num = 10 + (int(sun_lon) % 6)
-            r_ctrl_num = 6 + (lp % 4)
+            r_card_num = 14 + (int(sun_lon) % 5)
+            r_ctrl_num = 8 + (lp % 4)
         else:  # Fire / Mars / Aries / Leo / LP 1,3,5,8
             corner_shape = "superellipse(1.5)" if lp in (1, 8) else "round"
             btn_style = "solid_bevel_glow" if lp in (1, 8) else "pill_luminous"
@@ -1021,6 +1021,67 @@ def compile_design_dna(
     }
 
 
+def compile_design_dna_variants(
+    signature: Dict[str, Any],
+    vertical_archetype: str = "editorial_brand",
+    surface_geometry_override: Optional[Dict[str, Any]] = None,
+    brand_seed: str = "",
+) -> List[Dict[str, Any]]:
+    """
+    Returns 6 distinct selectable Morphology DNA variants anchored to the brand's
+    Oráculo signature (or vertical_archetype when has_oraculo=False).
+    Variant #1 is the primary chart/archetype match; #2..#6 explore complementary geometries.
+    """
+    base_dna = compile_design_dna(signature, vertical_archetype=vertical_archetype, surface_geometry_override=surface_geometry_override, brand_seed=brand_seed)
+    presets = [
+        ("dna_1_squircle_editorial", "Squircle Editorial (Principal)", {
+            "corner_shape": base_dna["corner_geometry"]["corner_shape"],
+            "radius_card": base_dna["corner_geometry"]["radius_card"],
+            "radius_control": base_dna["corner_geometry"]["radius_control"],
+            "button_style": base_dna["corner_geometry"]["button_style"],
+            "layout_archetype": base_dna["layout_and_spacing"]["layout_archetype"],
+            "gradient_strategy": base_dna["gradient_dna"]["strategy"],
+        }),
+        ("dna_2_round_luminous", "Curva Luminosa & Píldora", {
+            "corner_shape": "round", "radius_card": "20px", "radius_control": "999px",
+            "button_style": "pill_luminous", "layout_archetype": "gallery_horizontal_flow",
+            "gradient_strategy": "solar_crown", "elevation_style": "layered_depth",
+        }),
+        ("dna_3_superellipse_bento", "Superelipse Modular Bento", {
+            "corner_shape": "superellipse(1.6)", "radius_card": "16px", "radius_control": "10px",
+            "button_style": "squircle_tactile", "layout_archetype": "bento_modular_hub",
+            "gradient_strategy": "editorial_horizon", "elevation_style": "soft_shadow",
+        }),
+        ("dna_4_soft_architectural", "Arquitectura Suave", {
+            "corner_shape": "round", "radius_card": "10px", "radius_control": "6px",
+            "button_style": "monolith_slab", "layout_archetype": "editorial_split_sticky",
+            "gradient_strategy": "architectural_beam", "elevation_style": "layered_depth",
+        }),
+        ("dna_5_faceted_jewel", "Bisel Joyero Facetado", {
+            "corner_shape": "bevel", "radius_card": "12px", "radius_control": "6px",
+            "button_style": "split_frame", "layout_archetype": "monolith_centered_pillar",
+            "gradient_strategy": "mineral_sheen", "elevation_style": "layered_depth",
+        }),
+        ("dna_6_swiss_precision", "Suizo Minimalista", {
+            "corner_shape": "round", "radius_card": "4px", "radius_control": "4px",
+            "button_style": "outlined_magnetic", "layout_archetype": "manifesto_swiss_grid",
+            "gradient_strategy": "prism_kinetic", "elevation_style": "border_1px",
+        }),
+    ]
+    variants: List[Dict[str, Any]] = []
+    for vid, vname, ov_patch in presets:
+        merged_ov = {**(surface_geometry_override or {}), **ov_patch}
+        dna = compile_design_dna(signature, vertical_archetype=vertical_archetype, surface_geometry_override=merged_ov, brand_seed=brand_seed)
+        dna["id"] = vid
+        dna["name"] = vname
+        dna["summary"] = (
+            f"{dna['corner_geometry']['corner_shape']} · {dna['corner_geometry']['radius_card']}/{dna['corner_geometry']['radius_control']} · "
+            f"{dna['corner_geometry']['button_style']} · {dna['layout_and_spacing']['layout_archetype']}"
+        )
+        variants.append(dna)
+    return variants
+
+
 def build_morphology_css_vars(design_dna: Dict[str, Any], is_dark: bool = True) -> str:
     cg = design_dna.get("corner_geometry") or {}
     el = design_dna.get("elevation_and_light") or {}
@@ -1052,11 +1113,11 @@ def build_morphology_css_vars(design_dna: Dict[str, Any], is_dark: bool = True) 
 
 
 def build_corner_shape_supports_css(design_dna: Dict[str, Any]) -> str:
-    cs = (design_dna.get("corner_geometry") or {}).get("corner_shape") or "round"
+    cs = (design_dna.get("corner_geometry") or {}).get("corner_shape") or "squircle"
     return (
         "@supports (corner-shape: round) {\n"
-        f"  .brand-card, .surface-card {{ corner-shape: {cs}; }}\n"
-        f"  .brand-btn, .btn-primary, .btn-ghost {{ corner-shape: {cs}; }}\n"
+        f"  .brand-card, .surface-card {{ corner-shape: var(--brand-corner-shape-card, {cs}); }}\n"
+        f"  .brand-btn, .btn-primary, .btn-ghost {{ corner-shape: var(--brand-corner-shape-control, {cs}); }}\n"
         "}"
     )
 
@@ -1209,7 +1270,13 @@ def run_unit_tests() -> int:
     dtcg = build_dtcg_morphology_tokens(dnas[0])
     assert dtcg["shadow"]["card"]["$type"] == "shadow"
     assert "@supports (corner-shape: round)" in build_corner_shape_supports_css(dnas[0])
-    print(f"✅ ORACULO_MORPHOLOGY v{ENGINE_VERSION} UNIT TESTS PASSED (8-domain DNA, 4 distinct charts, DTCG 2025.10 + corner-shape)")
+    assert dnas[0]["corner_geometry"]["corner_shape"] != "bevel", "Default #1 must use smooth corner geometry"
+    variants = compile_design_dna_variants(charts[0]["sig"], brand_seed="VAR_TEST")
+    assert len(variants) == 6
+    assert len({v["id"] for v in variants}) == 6
+    assert len({v["layout_and_spacing"]["layout_archetype"] for v in variants}) == 6
+    assert len({v["corner_geometry"]["button_style"] for v in variants}) == 6
+    print(f"✅ ORACULO_MORPHOLOGY v{ENGINE_VERSION} UNIT TESTS PASSED (8-domain DNA, 6 variants, DTCG 2025.10 + corner-shape)")
     return 0
 
 

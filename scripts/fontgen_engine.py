@@ -37,7 +37,7 @@ from oraculo_morphology import (  # noqa: E402
 )
 
 
-ENGINE_VERSION = "8.0"
+ENGINE_VERSION = "8.1"
 
 
 def _extract_uuid(url: str) -> str:
@@ -96,6 +96,10 @@ ENVATO_VERIFIED_CATALOG: Dict[str, Dict[str, Any]] = {
     "taillevere_didone": {"family": "Taillevere", "item_uuid": "9dee7e7e-b2ad-42a9-8092-f674dc4bd330", "url": "https://app.envato.com/fonts/9dee7e7e-b2ad-42a9-8092-f674dc4bd330", "category": "serif", "weights": ["400", "600", "700"]},
     "vitrenuit_didone": {"family": "Vitrenuit", "item_uuid": "01936819-5715-488e-bd22-38d2d5a3c057", "url": "https://app.envato.com/fonts/01936819-5715-488e-bd22-38d2d5a3c057", "category": "serif", "weights": ["400", "600", "700"]},
     "konfus_organic": {"family": "Konfus", "item_uuid": "6cb2b36a-ef46-4297-9f0c-c67ffab37261", "url": "https://app.envato.com/fonts/6cb2b36a-ef46-4297-9f0c-c67ffab37261", "category": "serif", "weights": ["400", "600", "700"]},
+    "clay_attica": {"family": "Clay Attica", "item_uuid": "3bf72a6c-f550-4ad0-8503-2724a09ab234", "url": "https://app.envato.com/fonts/3bf72a6c-f550-4ad0-8503-2724a09ab234", "category": "sans", "weights": ["400", "600", "700"]},
+    "groteska_arch": {"family": "Groteska", "item_uuid": "36f2867a-ac75-4c28-8c02-ea7b1b636015", "url": "https://app.envato.com/fonts/36f2867a-ac75-4c28-8c02-ea7b1b636015", "category": "sans", "weights": ["400", "600", "700"]},
+    "veloxity_inktrap": {"family": "Veloxity", "item_uuid": "bcbba7e4-bef2-49d2-a31f-b69b534de269", "url": "https://app.envato.com/fonts/bcbba7e4-bef2-49d2-a31f-b69b534de269", "category": "sans", "weights": ["400", "600", "700"]},
+    "bruet_mono": {"family": "Bruet", "item_uuid": "703b74ee-a94d-461c-999e-cf6bfef0a868", "url": "https://app.envato.com/fonts/703b74ee-a94d-461c-999e-cf6bfef0a868", "category": "display", "weights": ["400", "600", "700"]},
 }
 
 
@@ -557,12 +561,14 @@ class FontgenEngine:
 
     def _get_fallback_envato_font(self, preferred_key: str) -> Dict[str, Any]:
         keys = [preferred_key] + [k for k in ENVATO_VERIFIED_CATALOG if k != preferred_key]
-        for k in keys:
-            item = ENVATO_VERIFIED_CATALOG[k]
-            if item["family"].lower() not in self.used_families and item["item_uuid"] not in self.used_uuids:
-                self.used_families.add(item["family"].lower())
-                self.used_uuids.add(item["item_uuid"])
-                return {**item, "source": "envato", "elements_url": item["url"], "search_url": "https://app.envato.com/fonts", "description": f"{item['family']} — Verified Curated Catalog.", "shortlist": []}
+        for pass_excl in (self.excluded_envato_families, set()):
+            for k in keys:
+                item = ENVATO_VERIFIED_CATALOG[k]
+                fam_l = item["family"].lower()
+                if fam_l not in self.used_families and fam_l not in pass_excl and item["item_uuid"] not in self.used_uuids:
+                    self.used_families.add(fam_l)
+                    self.used_uuids.add(item["item_uuid"])
+                    return {**item, "source": "envato", "elements_url": item["url"], "search_url": "https://app.envato.com/fonts", "description": f"{item['family']} — Verified Curated Catalog.", "shortlist": []}
         item = ENVATO_VERIFIED_CATALOG[preferred_key]
         return {**item, "source": "envato", "elements_url": item["url"], "search_url": "https://app.envato.com/fonts", "description": f"{item['family']} — Verified Curated Catalog.", "shortlist": []}
 
@@ -699,6 +705,12 @@ class FontgenEngine:
                 "body": {"fallback_font": body_gf["cls"]["fallback"], "size_adjust": body_gf["cls"]["size_adjust"], "ascent_override": body_gf["cls"]["ascent"], "descent_override": body_gf["cls"]["descent"], "line_gap_override": body_gf["cls"]["line_gap"]},
             },
             "workbench_presets": {"font_size_px": 60, "letter_spacing_em": tracking_em, "line_height": 1.10, "text_transform": "none", "font_weight": str(display_weight), "ligatures_enabled": False},
+            "role_map": {
+                "display_web": disp_gf["family"],
+                "body_web": body_gf["family"],
+                "logo_brand": prim_envato["family"],
+                "monogram_icon": acc_envato["family"],
+            },
         }
 
     def build_ecosystems(self, params: Dict[str, Any], resolved_spec: Optional[Path] = None) -> List[Dict[str, Any]]:
@@ -711,7 +723,7 @@ class FontgenEngine:
             spec_data = json.loads(resolved_spec.read_text(encoding="utf-8"))
             items = spec_data if isinstance(spec_data, list) else spec_data.get("ecosystems", [])
             ecosystems: List[Dict[str, Any]] = []
-            for idx_s, it in enumerate(items[:4]):
+            for idx_s, it in enumerate(items[:6]):
                 eid = str(it.get("id") or f"eco-{idx_s + 1}")
                 ename = str(it.get("name") or f"Sistema Tipográfico {idx_s + 1}")
                 disp_gf = _resolve_web_font(it.get("display_web") or "source_serif_4", "source_serif_4")
@@ -765,6 +777,14 @@ class FontgenEngine:
             nak_craft = "humanist_editorial"
             orac_label = ""
 
+        extra_3 = [
+            ("eco-4", "Humanismo Editorial Cálido", "warm editorial serif", "serif", "serif", "fegon_serif", "humanist sans", "sans-serif", "display", "helvena_grotesk",
+             ["literata", "spectral", "source_serif_4", "eb_garamond"], ["work_sans", "figtree", "hanken_grotesk", "onest"]),
+            ("eco-5", "Vanguardia Display & Grotesca Suiza", "bold display sans", "sans-serif", "sans", "monstral_display", "minimalist sans", "sans-serif", "display", "grift_sans",
+             ["archivo", "red_hat_display", "bricolage_grotesque", "unbounded"], ["familjen_grotesk", "manrope", "schibsted_grotesk", "albert_sans"]),
+            ("eco-6", "Expresión Escultural & Lectura Precisa", "sculptural serif", "serif", "serif", "vitrenuit_didone", "geometric sans", "sans-serif", "display", "nority_inktrap",
+             ["piazzolla", "bitter", "bodoni_moda", "brygada_1918"], ["golos_text", "sora", "public_sans", "hanken_grotesk"]),
+        ]
         if has_orac and nak_craft == "sculptural_precision":
             specs = [
                 ("eco-1", "Joyería Editorial & Precisión Arquitectónica", "architectural serif", "serif", "serif", "commune_inktrap_serif", "swiss grotesk", "sans-serif", "display", "xenon_nue",
@@ -773,7 +793,7 @@ class FontgenEngine:
                  ["bricolage_grotesque", "host_grotesk", "archivo", "sora"], ["schibsted_grotesk", "familjen_grotesk", "albert_sans", "manrope"]),
                 ("eco-3", "Monolito Didone Contemporáneo", "didone display", "serif", "serif", "taillevere_didone", "minimalist sans", "sans-serif", "display", "centure_grotesk",
                  ["bodoni_moda", "brygada_1918", "spectral", "piazzolla"], ["albert_sans", "public_sans", "work_sans", "golos_text"]),
-            ]
+            ] + extra_3
         elif has_orac and (nak_craft == "incisive_authority" or dom_el in ("Fire", "Metal")):
             specs = [
                 ("eco-1", "Autoridad Incisiva & Contraste Alto", "bold editorial sans", "sans-serif", "sans", "monstral_display", "swiss grotesk", "sans-serif", "display", "arteon_arch",
@@ -782,7 +802,7 @@ class FontgenEngine:
                  ["bodoni_moda", "bitter", "source_serif_4", "spectral"], ["onest", "albert_sans", "figtree", "golos_text"]),
                 ("eco-3", "Humanismo Estructural Contenido", "editorial serif", "serif", "serif", "fegon_serif", "minimal sans", "sans-serif", "display", "helvena_grotesk",
                  ["literata", "brygada_1918", "eb_garamond", "piazzolla"], ["familjen_grotesk", "manrope", "work_sans", "hanken_grotesk"]),
-            ]
+            ] + extra_3
         else:
             specs = [
                 ("eco-1", "Contraste Editorial Serif + Humanista", "editorial serif", "serif", "serif", "korolis_serif", "swiss grotesk", "sans-serif", "display", "xenon_nue",
@@ -791,12 +811,12 @@ class FontgenEngine:
                  ["bricolage_grotesque", "archivo", "red_hat_display", "host_grotesk"], ["schibsted_grotesk", "familjen_grotesk", "figtree", "manrope"]),
                 ("eco-3", "Alta Autoridad Didone / Escultural", "didone", "serif", "serif", "maire_editorial", "editorial sans", "sans-serif", "display", "helvena_grotesk",
                  ["bodoni_moda", "spectral", "piazzolla", "bitter"], ["public_sans", "golos_text", "albert_sans", "hanken_grotesk"]),
-            ]
+            ] + extra_3
             if style_profile in ("architectural_b2b", "fintech_clinical", "design_system_atelier"):
-                specs = [specs[1], specs[0], specs[2]]
+                specs = [specs[1], specs[0], specs[2], specs[3], specs[4], specs[5]]
 
         if has_orac and (sid_mod == "Fixed" or dom_el in ("Earth", "Water")) and nak_craft == "humanist_editorial":
-            specs = [specs[0], specs[2], specs[1]]
+            specs = [specs[0], specs[2], specs[1], specs[3], specs[4], specs[5]]
 
         ecosystems = []
         for idx_s, (eid, ename, eq1, c1, l1, fb1, eq2, c2, l2, fb2, disp_pool, body_pool) in enumerate(specs):
@@ -1055,6 +1075,7 @@ def run_unit_tests() -> int:
         m_fire, _ = FontgenEngine("TESTFR", override_params={"sun_sign": "Leo", "mc_sign": "Aries", "sidereal_mc_sign": "Pisces", "nakshatra": "Ashwini", "day_master": "Geng", "dominant_element": "Fire", "shadbala_dominant": "Mars"}, output_dir=tp / "fr", use_live_search=False).run()
         assert m_br["selected_ecosystem"]["tokens"]["display_primary"]["$value"] != m_fire["selected_ecosystem"]["tokens"]["display_primary"]["$value"] or m_br["web_ready_bridge"]["display_fallback_family"] != m_fire["web_ready_bridge"]["display_fallback_family"]
         assert "typography_dna" in m_br and "typography_dna" in m_fire
+        assert len(m_br["candidate_ecosystems"]) == 6 and len(m_a["candidate_ecosystems"]) == 6
     print(f"✅ FONTGEN ENGINE v{ENGINE_VERSION} UNIT TESTS PASSED (Zero silent Oráculo leak, 8D Oráculo typography DNA, Context7 Astro, 0 slop)")
     return 0
 
@@ -1073,7 +1094,7 @@ def main() -> int:
     parser.add_argument("--sibling-workspaces-dir", type=Path, default=None)
     parser.add_argument("--exclude-fonts", default="")
     parser.add_argument("--output-dir", type=Path, default=None)
-    parser.add_argument("--eco", default="eco-1", choices=["eco-1", "eco-2", "eco-3"])
+    parser.add_argument("--eco", default="eco-1", choices=["eco-1", "eco-2", "eco-3", "eco-4", "eco-5", "eco-6"])
     parser.add_argument("--include-mono", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--no-live", action="store_true")

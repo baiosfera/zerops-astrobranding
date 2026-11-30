@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-orchesbrand — Sovereign Agnostic Brand Pipeline CLI (v5.0) for Zerops Astrobranding.
-100% Brand-Agnostic | Two-Stage Art-Direction Specs + 8D Oráculo Morphology DNA -> Compilers v9.0/v8.0 -> Unified PB19 preview.html.
-Coordinates chroma_engine.py (v9.0), fontgen_engine.py (v8.0), envato_font_preview.py (v7.0), brand_preview.py (v1.0), and brandbook CSS/JSON.
+orchesbrand — Sovereign Agnostic Brand Pipeline CLI (v5.1) for Zerops Astrobranding.
+100% Brand-Agnostic | Two-Stage Art-Direction Specs + 6x6x6x6x6 Oráculo Studio -> Compilers v9.1/v8.1 -> Unified PB19 preview.html + --apply-selection.
+Coordinates chroma_engine.py (v9.1), fontgen_engine.py (v8.1), envato_font_preview.py (v7.0), brand_preview.py (v2.0), and brandbook CSS/JSON.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-ENGINE_VERSION = "5.0"
+ENGINE_VERSION = "5.1"
 
 
 SCRIPTS_CANDIDATES = [
@@ -138,6 +138,7 @@ def merge_brandbook_non_destructive(
     brand: str,
     vertical: Optional[str],
     vertical_json_path: Optional[Path] = None,
+    locked_selection: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Path, Path]:
     """
     Merges verified Chroma & Fontgen design tokens (plus vertical_context when supplied)
@@ -199,16 +200,21 @@ def merge_brandbook_non_destructive(
         themes = cdata.get("themes", {})
         dark_t = themes.get("dark", {})
         light_t = themes.get("light", {})
+        rec_mode = cdata.get("recommended_mode", "light")
+        if isinstance(locked_selection, dict):
+            sel_mode = (locked_selection.get("chroma") or {}).get("mode")
+            if sel_mode in ("dark", "light"):
+                rec_mode = sel_mode
         color_patch = {
             "selected_ecosystem_id": selected_color_eco,
-            "recommended_mode": cdata.get("recommended_mode", "light"),
+            "recommended_mode": rec_mode,
             **({"color_strategy": color_strategy} if color_strategy else {}),
             **({"surface_geometry": surface_geometry} if surface_geometry else {}),
             "dark": {k: {"$value": v["$value"], "$type": "color", "hex": v["hex"], "p3": v.get("p3", "")} for k, v in dark_t.items() if isinstance(v, dict) and "$value" in v},
             "light": {k: {"$value": v["$value"], "$type": "color", "hex": v["hex"], "p3": v.get("p3", "")} for k, v in light_t.items() if isinstance(v, dict) and "$value" in v},
             "accessibility": cdata.get("accessibility_audit", {}),
         }
-        rec_t = light_t if cdata.get("recommended_mode", "light") == "light" else dark_t
+        rec_t = light_t if rec_mode == "light" else dark_t
         synced_brand_colors = [
             {"name": rec_t.get(rk, {}).get("$description", lbl), "hex": rec_t[rk]["hex"], "role": role}
             for rk, role, lbl in (
@@ -283,7 +289,7 @@ def merge_brandbook_non_destructive(
                 "content_directives": vdata.get("content_directives", {}),
             }
         except (OSError, json.JSONDecodeError) as exc:
-            print(f"[orchesbrand] warning reading {root}: {exc}", file=sys.stderr)
+            print(f"[orchesbrand] warning reading {vertical_json_path}: {exc}", file=sys.stderr)
 
     patch: Dict[str, Any] = {
         "metadata": {
@@ -299,6 +305,7 @@ def merge_brandbook_non_destructive(
             **({"design_dna": design_dna} if design_dna else {}),
             **({"oraculo_signature": oraculo_signature} if oraculo_signature else {}),
             **({"dtcg_tokens": {**color_dtcg, **typo_dtcg}} if (color_dtcg or typo_dtcg) else {}),
+            **({"locked_selection": locked_selection} if isinstance(locked_selection, dict) else {}),
         },
     }
     if vertical_ctx:
@@ -330,6 +337,21 @@ def merge_brandbook_non_destructive(
         "  /* Self-hosted PB19 typography & CLS=0 fallback tokens */",
         typo_block,
     ]
+    if isinstance(locked_selection, dict):
+        sel_mode = (locked_selection.get("chroma") or {}).get("mode", "light")
+        sel_logo_src = (locked_selection.get("typography") or {}).get("logo_source", "display_web")
+        sel_sym = (locked_selection.get("symbol") or {}).get("style", "orbital_ring")
+        sel_kin = (locked_selection.get("kinetic") or {}).get("preset", "editorial_reveal")
+        css_lines.extend([
+            "",
+            "  /* Locked brand_selection.json runtime variables */",
+            ":root {",
+            f"  --brand-mode-default: {sel_mode};",
+            f'  --brand-logo-source: "{sel_logo_src}";',
+            f'  --brand-symbol-style: "{sel_sym}";',
+            f'  --brand-kinetic-preset: "{sel_kin}";',
+            "}",
+        ])
     css_path = target_dir / "brandbook-theme.css"
     css_path.write_text("\n".join(css_lines).strip() + "\n", encoding="utf-8")
     return bb_path, css_path
@@ -487,6 +509,8 @@ def run_pipeline(
             bp_cmd.extend(["--font", str(target_dir / "font_manifest.json")])
         if (target_dir / "previews" / "manifest.json").is_file():
             bp_cmd.extend(["--envato-manifest", str(target_dir / "previews" / "manifest.json")])
+        if (target_dir / "symbol" / "symbol_manifest.json").is_file():
+            bp_cmd.extend(["--symbol-manifest", str(target_dir / "symbol" / "symbol_manifest.json")])
         if (target_dir / "brandbook.json").is_file():
             bp_cmd.extend(["--brandbook", str(target_dir / "brandbook.json")])
         if vertical_json_path and vertical_json_path.is_file():
@@ -495,6 +519,206 @@ def run_pipeline(
         results["generated"].append("preview.html")
 
     return results
+
+
+def apply_selection(
+    selection_path: Path,
+    target_dir: Path,
+    astro_repo: Optional[Path] = None,
+    brand: Optional[str] = None,
+    vertical: Optional[str] = None,
+    project_dir: Optional[Path] = None,
+    brief_path: Optional[Path] = None,
+    shards_path: Optional[Path] = None,
+    vertical_json_path: Optional[Path] = None,
+    brand_brief_path: Optional[Path] = None,
+    palette_json_path: Optional[Path] = None,
+    chroma_spec_path: Optional[Path] = None,
+    font_spec_path: Optional[Path] = None,
+    seed_hex: Optional[str] = None,
+    bg_hex: Optional[str] = None,
+    accent_hex: Optional[str] = None,
+    envato_urls: str = "",
+    chroma_mode: str = "auto",
+    style_profile: str = "auto",
+    no_live: bool = False,
+) -> Dict[str, Any]:
+    """
+    Applies a locked brand_selection.json exported from preview.html deterministically
+    to <target_dir> (and optionally syncs CSS/selection/brandbook into an existing --astro-repo
+    without touching pages, copy, routes, or SEO).
+    """
+    if not selection_path.is_file():
+        raise FileNotFoundError(f"Selection JSON not found: {selection_path}")
+    selection = json.loads(selection_path.read_text(encoding="utf-8"))
+    if not isinstance(selection, dict):
+        raise ValueError(f"Invalid selection JSON payload: {selection_path}")
+
+    resolved_brand = (brand or selection.get("brand") or target_dir.name).upper()
+    resolved_vertical = vertical or selection.get("vertical_slug") or None
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    chroma_sel = selection.get("chroma") or {}
+    typo_sel = selection.get("typography") or {}
+    morph_sel = selection.get("morphology") or {}
+    sym_sel = selection.get("symbol") or {}
+
+    chroma_eco = str(chroma_sel.get("ecosystem_id") or "").strip()
+    chroma_theme_mode = str(chroma_sel.get("mode") or "").strip().lower()
+    dna_variant = str(morph_sel.get("dna_variant_id") or "").strip()
+    font_eco = str(typo_sel.get("ecosystem_id") or "eco-1").strip()
+    if font_eco not in {"eco-1", "eco-2", "eco-3", "eco-4", "eco-5", "eco-6"}:
+        font_eco = "eco-1"
+
+    sib_dir = (project_dir / "workspaces") if project_dir and (project_dir / "workspaces").is_dir() else None
+    resolved_chroma_spec = chroma_spec_path if (chroma_spec_path and chroma_spec_path.is_file()) else (target_dir / "chroma_spec.json" if (target_dir / "chroma_spec.json").is_file() else None)
+    resolved_font_spec = font_spec_path if (font_spec_path and font_spec_path.is_file()) else (target_dir / "font_spec.json" if (target_dir / "font_spec.json").is_file() else None)
+
+    chroma_cmd = [
+        sys.executable, "-B", str(resolve_script("chroma_engine.py")),
+        "--brand", resolved_brand, "--output-dir", str(target_dir), "--mode", chroma_mode, "--no-preview",
+    ]
+    if chroma_eco:
+        chroma_cmd.extend(["--eco", chroma_eco])
+    if dna_variant:
+        chroma_cmd.extend(["--dna-variant", dna_variant])
+    if resolved_chroma_spec:
+        chroma_cmd.extend(["--spec", str(resolved_chroma_spec)])
+    if resolved_vertical:
+        chroma_cmd.extend(["--vertical", resolved_vertical])
+    if brief_path:
+        chroma_cmd.extend(["--brief", str(brief_path)])
+    if shards_path:
+        chroma_cmd.extend(["--shards", str(shards_path)])
+    if vertical_json_path:
+        chroma_cmd.extend(["--vertical-json", str(vertical_json_path)])
+    if brand_brief_path:
+        chroma_cmd.extend(["--brand-brief", str(brand_brief_path)])
+    if palette_json_path:
+        chroma_cmd.extend(["--palette-json", str(palette_json_path)])
+    if sib_dir:
+        chroma_cmd.extend(["--sibling-workspaces-dir", str(sib_dir)])
+    if seed_hex:
+        chroma_cmd.extend(["--seed-hex", seed_hex])
+    if bg_hex:
+        chroma_cmd.extend(["--bg-hex", bg_hex])
+    if accent_hex:
+        chroma_cmd.extend(["--accent-hex", accent_hex])
+    subprocess.run(chroma_cmd, check=True)
+    (target_dir / "chroma_preview.html").unlink(missing_ok=True)
+
+    chroma_manifest_p = target_dir / "chroma_manifest.json"
+    if chroma_theme_mode in ("dark", "light") and chroma_manifest_p.is_file():
+        cdata = json.loads(chroma_manifest_p.read_text(encoding="utf-8"))
+        cdata["recommended_mode"] = chroma_theme_mode
+        chroma_manifest_p.write_text(json.dumps(cdata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    font_cmd = [
+        sys.executable, "-B", str(resolve_script("fontgen_engine.py")),
+        "--brand", resolved_brand, "--output-dir", str(target_dir),
+        "--style-profile", style_profile, "--eco", font_eco,
+    ]
+    if resolved_font_spec:
+        font_cmd.extend(["--spec", str(resolved_font_spec)])
+    if brief_path:
+        font_cmd.extend(["--brief", str(brief_path)])
+    if brand_brief_path:
+        font_cmd.extend(["--brand-brief", str(brand_brief_path)])
+    if shards_path:
+        font_cmd.extend(["--shards", str(shards_path)])
+    if vertical_json_path:
+        font_cmd.extend(["--vertical-json", str(vertical_json_path)])
+    if not brief_path and not shards_path and not brand_brief_path and not vertical_json_path and not resolved_font_spec:
+        font_cmd.append("--allow-default")
+    if sib_dir:
+        font_cmd.extend(["--sibling-workspaces-dir", str(sib_dir)])
+    if no_live:
+        font_cmd.append("--no-live")
+    subprocess.run(font_cmd, check=True)
+
+    custom_urls: List[str] = []
+    for raw_u in (typo_sel.get("logo_envato_url"), typo_sel.get("monogram_envato_url"), *envato_urls.split(",")):
+        u = str(raw_u or "").strip()
+        if u and u not in custom_urls:
+            custom_urls.append(u)
+    if custom_urls and not no_live:
+        texts_list = [str(t).strip() for t in (typo_sel.get("logo_text"), typo_sel.get("monogram_initials") or sym_sel.get("initials")) if str(t or "").strip()]
+        preview_txt = ",".join(dict.fromkeys(texts_list)) or _resolve_preview_texts("", resolved_brand, resolved_vertical, vertical_json_path)
+        env_cmd = [
+            sys.executable, "-B", str(resolve_script("envato_font_preview.py")),
+            "--texts", preview_txt,
+            "--out", str(target_dir / "previews"),
+            "--no-html",
+            "--envato-urls", ",".join(custom_urls),
+        ]
+        if (target_dir / "font_manifest.json").is_file():
+            env_cmd.extend(["--from-manifest", str(target_dir / "font_manifest.json")])
+        if chroma_manifest_p.is_file():
+            env_cmd.extend(["--chroma", str(chroma_manifest_p)])
+        subprocess.run(env_cmd, check=True)
+
+    bb_path, css_path = merge_brandbook_non_destructive(
+        target_dir, project_dir, resolved_brand, resolved_vertical,
+        vertical_json_path=vertical_json_path, locked_selection=selection,
+    )
+
+    canonical_sel = target_dir / "brand_selection.json"
+    if selection_path.resolve() != canonical_sel.resolve():
+        canonical_sel.write_text(json.dumps(selection, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    for stale in (target_dir / "chroma_preview.html", target_dir / "previews" / "fontgen_preview.html", target_dir / "previews" / "preview_gallery.html"):
+        stale.unlink(missing_ok=True)
+    title_label = (resolved_vertical.replace("-", " ").title() if resolved_vertical else resolved_brand)
+    bp_cmd = [
+        sys.executable, "-B", str(resolve_script("brand_preview.py")),
+        "--brand", resolved_brand,
+        "--title", f"Brand Studio PB19 — {title_label} ({resolved_brand})",
+        "--output", str(target_dir / "preview.html"),
+    ]
+    if chroma_manifest_p.is_file():
+        bp_cmd.extend(["--chroma", str(chroma_manifest_p)])
+    if (target_dir / "font_manifest.json").is_file():
+        bp_cmd.extend(["--font", str(target_dir / "font_manifest.json")])
+    if (target_dir / "previews" / "manifest.json").is_file():
+        bp_cmd.extend(["--envato-manifest", str(target_dir / "previews" / "manifest.json")])
+    if (target_dir / "symbol" / "symbol_manifest.json").is_file():
+        bp_cmd.extend(["--symbol-manifest", str(target_dir / "symbol" / "symbol_manifest.json")])
+    if bb_path.is_file():
+        bp_cmd.extend(["--brandbook", str(bb_path)])
+    if vertical_json_path and vertical_json_path.is_file():
+        bp_cmd.extend(["--vertical-json", str(vertical_json_path)])
+    subprocess.run(bp_cmd, check=True)
+
+    generated = ["chroma_manifest.json", "font_manifest.json", bb_path.name, css_path.name, "brand_selection.json", "preview.html"]
+    astro_synced: List[str] = []
+    if astro_repo is not None:
+        astro_styles = astro_repo / "src" / "styles"
+        astro_styles.mkdir(parents=True, exist_ok=True)
+        astro_css = astro_styles / "brandbook-theme.css"
+        astro_css.write_text(css_path.read_text(encoding="utf-8"), encoding="utf-8")
+        astro_sel = astro_repo / "brand_selection.json"
+        astro_sel.write_text(json.dumps(selection, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        astro_bb = astro_repo / "brandbook.json"
+        target_bb_data = json.loads(bb_path.read_text(encoding="utf-8"))
+        if astro_bb.is_file():
+            try:
+                existing_astro_bb = json.loads(astro_bb.read_text(encoding="utf-8"))
+                merged_astro_bb = deep_merge_non_destructive(existing_astro_bb, target_bb_data)
+            except (OSError, json.JSONDecodeError):
+                merged_astro_bb = target_bb_data
+        else:
+            merged_astro_bb = target_bb_data
+        astro_bb.write_text(json.dumps(merged_astro_bb, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        astro_synced = [str(astro_css), str(astro_sel), str(astro_bb)]
+
+    return {
+        "brand": resolved_brand,
+        "vertical": resolved_vertical,
+        "target_dir": str(target_dir),
+        "applied_selection": str(selection_path),
+        "generated": generated,
+        **({"astro_repo_synced": astro_synced} if astro_synced else {}),
+    }
 
 
 def audit_target(target_dir: Path, phases: List[str]) -> Tuple[bool, List[str]]:
@@ -613,6 +837,43 @@ def run_unit_tests() -> int:
         assert "design_dna" in bb_b2b["design_system"]
         assert (ws_b2b / "preview.html").is_file() and not (ws_b2b / "chroma_preview.html").exists()
         assert (ws_noor / "preview.html").is_file() and not (ws_noor / "previews" / "fontgen_preview.html").exists()
+
+        # Test --apply-selection + --astro-repo (non-destructive CSS/JSON sync)
+        fake_astro = tp / "fake-astro-web"
+        (fake_astro / "src" / "pages").mkdir(parents=True, exist_ok=True)
+        index_astro = fake_astro / "src" / "pages" / "index.astro"
+        original_astro_bytes = "---\nconst title = 'Keep untouched';\n---\n<h1>{title}</h1>\n"
+        index_astro.write_text(original_astro_bytes, encoding="utf-8")
+
+        cm_b2b = json.loads((ws_b2b / "chroma_manifest.json").read_text(encoding="utf-8"))
+        eco_ids = [e["id"] for e in cm_b2b.get("ecosystems", [])]
+        chosen_eco = eco_ids[1] if len(eco_ids) > 1 else eco_ids[0]
+        sel_file = tp / "locked_brand_selection.json"
+        sel_file.write_text(json.dumps({
+            "$schema": "orchesbrand-selection/v1",
+            "brand": "ORACULO_OWNER",
+            "vertical_slug": "alpha-b2b",
+            "chroma": {"ecosystem_id": chosen_eco, "mode": "dark"},
+            "typography": {"ecosystem_id": "eco-3", "logo_source": "display_web", "logo_text": "OWNER STUDIO", "monogram_initials": "OS"},
+            "morphology": {"dna_variant_id": "dna_4_neo_pill_kinetic"},
+            "symbol": {"style": "orbital_ring", "initials": "OS"},
+            "kinetic": {"preset": "orbital_float", "loop": True},
+        }, indent=2), encoding="utf-8")
+        apply_res = apply_selection(
+            selection_path=sel_file, target_dir=ws_b2b, astro_repo=fake_astro,
+            brand="ORACULO_OWNER", vertical="alpha-b2b", project_dir=proj_dev,
+            brief_path=brief_p, shards_path=shards_p, vertical_json_path=v_b2b, no_live=True,
+        )
+        assert apply_res.get("astro_repo_synced")
+        bb_applied = json.loads((ws_b2b / "brandbook.json").read_text(encoding="utf-8"))
+        assert bb_applied["design_system"]["colors"]["recommended_mode"] == "dark"
+        assert bb_applied["design_system"]["locked_selection"]["kinetic"]["preset"] == "orbital_float"
+        assert bb_applied["design_system"]["typography"]["selected_ecosystem_id"] == "eco-3"
+        astro_css_p = fake_astro / "src" / "styles" / "brandbook-theme.css"
+        assert astro_css_p.is_file() and '--brand-kinetic-preset: "orbital_float";' in astro_css_p.read_text(encoding="utf-8")
+        assert (fake_astro / "brand_selection.json").is_file()
+        assert index_astro.read_text(encoding="utf-8") == original_astro_bytes
+        assert (ws_b2b / "preview.html").is_file() and not (ws_b2b / "chroma_preview.html").exists()
     assert not Path("/mnt/localstorage/TESTCORP").exists()
     print(f"✅ ORCHESBRAND v{ENGINE_VERSION} UNIT TESTS PASSED (Unified preview.html, 8D Oráculo DNA, sibling-disjoint fonts, PB19 DTCG + CLS=0 CSS)")
     return 0
@@ -644,6 +905,8 @@ def main() -> int:
     parser.add_argument("--preview-texts", default="", help="Comma-separated preview strings for Envato SVG gallery")
     parser.add_argument("--no-live", action="store_true", help="Offline mode (skip live Envato scraping/previews)")
     parser.add_argument("--audit", action="store_true", help="Validate generated artifacts strictly")
+    parser.add_argument("--apply-selection", type=Path, default=None, help="Apply exported brand_selection.json deterministically")
+    parser.add_argument("--astro-repo", type=Path, default=None, help="Optional Astro repo root to sync brandbook-theme.css & brand_selection.json")
     parser.add_argument("--quiet", action="store_true", help="JSON output only")
     parser.add_argument("--test", action="store_true", help="Run self-contained offline unit tests")
     args = parser.parse_args()
@@ -684,16 +947,40 @@ def main() -> int:
             cand_vs = proj_dir / "verticals" / f"{vslug}.json"
             if cand_vs.is_file():
                 vjson_target = cand_vs
-        res = run_pipeline(
-            brand=brand, target_dir=tdir, phases=phases, brief_path=brief,
-            shards_path=shards, vertical_json_path=vjson_target, project_dir=proj_dir, vertical=vslug,
-            preview_texts=args.preview_texts, no_live=args.no_live,
-            chroma_mode=args.chroma_mode, style_profile=args.style_profile,
-            sort_mode=args.sort, include_shortlist=args.include_shortlist, seed=args.seed,
-            brand_brief_path=args.brand_brief, palette_json_path=args.palette_json,
-            chroma_spec_path=args.chroma_spec, font_spec_path=args.font_spec,
-            seed_hex=args.seed_hex, bg_hex=args.bg_hex, accent_hex=args.accent_hex, envato_urls=args.envato_urls,
-        )
+        if args.apply_selection:
+            res = apply_selection(
+                selection_path=args.apply_selection,
+                target_dir=tdir,
+                astro_repo=args.astro_repo,
+                brand=brand,
+                vertical=vslug,
+                project_dir=proj_dir,
+                brief_path=brief,
+                shards_path=shards,
+                vertical_json_path=vjson_target,
+                brand_brief_path=args.brand_brief,
+                palette_json_path=args.palette_json,
+                chroma_spec_path=args.chroma_spec,
+                font_spec_path=args.font_spec,
+                seed_hex=args.seed_hex,
+                bg_hex=args.bg_hex,
+                accent_hex=args.accent_hex,
+                envato_urls=args.envato_urls,
+                chroma_mode=args.chroma_mode,
+                style_profile=args.style_profile,
+                no_live=args.no_live,
+            )
+        else:
+            res = run_pipeline(
+                brand=brand, target_dir=tdir, phases=phases, brief_path=brief,
+                shards_path=shards, vertical_json_path=vjson_target, project_dir=proj_dir, vertical=vslug,
+                preview_texts=args.preview_texts, no_live=args.no_live,
+                chroma_mode=args.chroma_mode, style_profile=args.style_profile,
+                sort_mode=args.sort, include_shortlist=args.include_shortlist, seed=args.seed,
+                brand_brief_path=args.brand_brief, palette_json_path=args.palette_json,
+                chroma_spec_path=args.chroma_spec, font_spec_path=args.font_spec,
+                seed_hex=args.seed_hex, bg_hex=args.bg_hex, accent_hex=args.accent_hex, envato_urls=args.envato_urls,
+            )
         if args.audit:
             ok, errs = audit_target(tdir, phases)
             res["audit_passed"] = ok
