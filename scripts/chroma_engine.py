@@ -44,7 +44,7 @@ from oraculo_morphology import (  # noqa: E402
 )
 
 
-ENGINE_VERSION = "9.1"
+ENGINE_VERSION = "9.2"
 
 
 BANNED_SLOP_HEXES = {
@@ -492,7 +492,7 @@ def compile_art_direction_ecosystems(
         eco_id = str(item.get("id") or f"eco_{idx + 1}_world")
         name = str(item.get("name") or f"Mundo Visual {idx + 1}")
         concept = str(item.get("concept") or "Dirección de arte compilada en OKLCH.")
-        rec_mode = str(item.get("recommended_mode") or "light").lower()
+        rec_mode = str(item.get("recommended_mode") or "dark").lower()
         if rec_mode not in ("light", "dark"):
             rec_mode = "light"
 
@@ -949,11 +949,11 @@ def _synthesize_fallback_ecosystems(
 
         chart_axis = " · ".join([p for p in (f"Yong Shen {ys}" if ys else "", f"DM {sig.get('bazi_day_master')}" if sig.get("bazi_day_master") else "", f"Nakshatra {sig.get('nakshatra')}" if sig.get("nakshatra") else "", f"Sol {sig.get('sun_sign')}" if sig.get("sun_sign") else "") if p]) or "Síntesis Oráculo"
         raw_ecos = [
-            _oraculo_world(el1, 0, "dark" if el1 in ("Water", "Metal", "Air") else "light", "Committed", chart_axis),
-            _oraculo_world(el2, 1, "light" if el2 in ("Earth", "Wood", "Fire") else "dark", "Committed", f"Contrapeso {el2}"),
+            _oraculo_world(el1, 0, "dark", "Committed", chart_axis),
+            _oraculo_world(el2, 1, "dark", "Committed", f"Contrapeso {el2}"),
             _oraculo_world(el3, 2, "dark", "Full Palette", f"Armonía {el3}"),
-            _oraculo_world(el4, 3, "light", "Full Palette", f"Expansión {el4}"),
-            _oraculo_world(el5, 4, "dark" if el5 in ("Water", "Metal", "Air") else "light", "Committed", f"Síntesis {el5}"),
+            _oraculo_world(el4, 3, "dark", "Full Palette", f"Expansión {el4}"),
+            _oraculo_world(el5, 4, "dark", "Committed", f"Síntesis {el5}"),
             {
                 "id": "eco_6_oraculo_monochrome",
                 "name": "Monolito Arquitectónico (Obsidiana & Alabastro)",
@@ -1003,7 +1003,7 @@ def _synthesize_fallback_ecosystems(
             raw_ecos.append({
                 "id": f"eco_{slot_i + 1}_{arch[:8].rstrip('_')}_h{int(round(hv))}",
                 "name": title_lbl,
-                "recommended_mode": "dark" if slot_i in (0, 2) else "light",
+                "recommended_mode": "dark",
                 "color_strategy": "Committed" if slot_i < 2 else "Full Palette",
                 "concept": f"Mundo {title_lbl} en espectro completo OKLCH ({round(hv)}° / acento {round(av)}°) con profundidad PB19.",
                 "light": {
@@ -1106,7 +1106,7 @@ def build_dtcg_3_layer_tokens(selected: Dict[str, Any], geom: Dict[str, Any], de
 def build_brandfont_export(brand: str, vslug: str, arch: str, ecosystems: List[Dict[str, Any]]) -> Dict[str, Any]:
     bf_ecos = []
     for eco in ecosystems:
-        rec = eco.get("recommended_mode", "light")
+        rec = eco.get("recommended_mode", "dark")
         t = eco["themes"][rec]
         bf_ecos.append({
             "id": eco["id"],
@@ -1128,7 +1128,7 @@ def build_brandfont_export(brand: str, vslug: str, arch: str, ecosystems: List[D
 
 def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom: Dict[str, Any], design_dna: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     d, lt = selected["themes"]["dark"], selected["themes"]["light"]
-    default_mode = selected.get("recommended_mode", "light")
+    default_mode = selected.get("recommended_mode", "dark")
     root_src, alt_src, alt_attr = (lt, d, '[data-theme="dark"]') if default_mode == "light" else (d, lt, '[data-theme="light"]')
     elev_style = str(geom.get("elevation_style") or "layered_depth")
     if elev_style == "border_1px":
@@ -1156,9 +1156,17 @@ def build_css_blocks(selected: Dict[str, Any], brand_slug: str, arch: str, geom:
             if is_dark
             else "inset 0 1px 0 color-mix(in oklch, #ffffff 85%, transparent)"
         )
-        hero_grad = gr.get(f"hero_gradient_{ms}") or f"linear-gradient(145deg in oklch, color-mix(in oklch, var(--brand-primary) {'15%' if is_dark else '11%'}, var(--brand-surface)), var(--brand-bg) 72%)"
-        cta_grad = gr.get(f"cta_gradient_{ms}") or "linear-gradient(135deg in oklch, var(--brand-primary), color-mix(in oklch, var(--brand-accent) 34%, var(--brand-primary)))"
-        glow_rad = gr.get(f"glow_radial_{ms}") or f"radial-gradient(ellipse 85% 55% at 50% 0%, color-mix(in oklch, var(--brand-primary) {'24%' if is_dark else '16%'}, transparent), transparent 72%)"
+        hero_grad = gr.get(f"hero_gradient_{ms}") or (
+            f"linear-gradient(145deg in oklch, color-mix(in oklch, var(--brand-primary) {'8%' if is_dark else '6%'}, var(--brand-surface)) 0%, "
+            f"color-mix(in oklch, var(--brand-primary) {'4%' if is_dark else '3%'}, var(--brand-surface)) 32%, "
+            "color-mix(in oklch, var(--brand-surface) 45%, var(--brand-bg)) 72%, var(--brand-bg) 100%)"
+        )
+        cta_grad = gr.get(f"cta_gradient_{ms}") or "linear-gradient(180deg in oklch, color-mix(in oklch, var(--brand-primary) 88%, white 12%) 0%, var(--brand-primary) 46%, color-mix(in oklch, var(--brand-primary) 90%, black 10%) 100%)"
+        glow_rad = gr.get(f"glow_radial_{ms}") or (
+            f"radial-gradient(ellipse 115% 75% at 50% 0%, color-mix(in oklch, var(--brand-primary) {'17%' if is_dark else '11%'}, transparent) 0%, "
+            f"color-mix(in oklch, var(--brand-primary) {'10%' if is_dark else '6%'}, transparent) 22%, "
+            f"color-mix(in oklch, var(--brand-primary) {'4%' if is_dark else '2.5%'}, transparent) 52%, transparent 100%)"
+        )
         return (
             f"  color-scheme: {'dark' if is_dark else 'light'};\n"
             f"  --brand-primary: {src['primary']['$value']};\n"
@@ -1371,7 +1379,7 @@ def generate_chroma_manifest(
         "engine": f"chroma_engine.py v{ENGINE_VERSION} (Full-Spectrum Art-Direction-First + 8D Oráculo Morphology + OKLCH Depth + W3C DTCG 2025.10)",
         "color_space": "oklch",
         "selected_ecosystem_id": selected["id"],
-        "recommended_mode": selected.get("recommended_mode", "light"),
+        "recommended_mode": selected.get("recommended_mode", "dark"),
         "source_ssot": source_ssot,
         "inputs_used": signals,
         "generated_at": datetime.now(timezone.utc).isoformat(),

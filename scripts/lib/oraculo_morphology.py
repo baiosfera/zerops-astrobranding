@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-ENGINE_VERSION = "2.0"
+ENGINE_VERSION = "2.1"
 
 _SIGN_MAP = {
     "aries": "Aries", "tauro": "Taurus", "taurus": "Taurus", "géminis": "Gemini",
@@ -409,9 +409,14 @@ def extract_metaphysical_signature(
                 hd["profile"] = str(s5.get("profile") or "").strip() or hd["profile"]
                 hd["authority"] = str(s5.get("inner_authority") or "").strip() or hd["authority"]
                 hd["incarnation_cross"] = str(s5.get("incarnation_cross") or "").strip() or hd["incarnation_cross"]
-                def_c = s5.get("defined_centers") or []
-                if isinstance(def_c, list):
+                def_c = s5.get("defined_centers")
+                if isinstance(def_c, list) and def_c:
                     hd["defined_centers_count"] = len(def_c)
+                elif isinstance(s5.get("centers"), dict):
+                    hd["defined_centers_count"] = sum(
+                        1 for v in s5["centers"].values()
+                        if v is True or (isinstance(v, dict) and v.get("defined") is True)
+                    )
 
             s6 = (sdata.get("shard_06") or {}).get("data") or {}
             zm = s6.get("zmanim_halachic_times") or s6.get("zmanim") or {}
@@ -924,34 +929,53 @@ def compile_design_dna(
             "token_effect": f"hover {kinetic_dna['duration_hover']} · reveal {kinetic_dna['duration_reveal']} · hero {kinetic_dna['duration_hero']}",
         })
 
-    # Build concrete CSS expressions for gradients & shadows
+    # Build concrete 2026 anti-banding multi-stop OKLCH gradients & tonal specular CTAs
+    def _smooth_glow(color_var: str, peak: float, anchor: str) -> str:
+        stops = [
+            (peak, "0%"),
+            (round(peak * 0.68, 2), "18%"),
+            (round(peak * 0.36, 2), "38%"),
+            (round(peak * 0.15, 2), "60%"),
+            (round(peak * 0.04, 2), "82%"),
+        ]
+        parts = [f"color-mix(in oklch, {color_var} {pct}%, transparent) {pos}" for pct, pos in stops]
+        parts.append("transparent 100%")
+        return f"radial-gradient(ellipse 115% 75% at {anchor}, {', '.join(parts)})"
+
+    def _smooth_hero(color_var: str, peak: float, angle: int) -> str:
+        s1 = f"color-mix(in oklch, {color_var} {round(peak, 2)}%, var(--brand-surface)) 0%"
+        s2 = f"color-mix(in oklch, {color_var} {round(peak * 0.55, 2)}%, var(--brand-surface)) 28%"
+        s3 = f"color-mix(in oklch, {color_var} {round(peak * 0.22, 2)}%, var(--brand-surface)) 58%"
+        s4 = "color-mix(in oklch, var(--brand-surface) 45%, var(--brand-bg)) 84%"
+        s5 = "var(--brand-bg) 100%"
+        return f"linear-gradient({angle}deg in oklch, {s1}, {s2}, {s3}, {s4}, {s5})"
+
     def _grad_set(is_dark: bool) -> Dict[str, str]:
-        hp = "17%" if is_dark else "12%"
-        gp = "26%" if is_dark else "17%"
+        hp = 9.0 if is_dark else 6.5
+        gp = 18.0 if is_dark else 11.5
+        if is_dark:
+            cta_g = "linear-gradient(180deg in oklch, color-mix(in oklch, var(--brand-primary) 88%, white 12%) 0%, var(--brand-primary) 46%, color-mix(in oklch, var(--brand-primary) 90%, black 10%) 100%)"
+        else:
+            cta_g = "linear-gradient(180deg in oklch, color-mix(in oklch, var(--brand-primary) 92%, white 8%) 0%, var(--brand-primary) 50%, color-mix(in oklch, var(--brand-primary) 88%, black 12%) 100%)"
+
         if grad_strat == "architectural_beam":
-            hero_g = f"linear-gradient({grad_angle}deg in oklch, color-mix(in oklch, var(--brand-primary) {hp}, var(--brand-surface)), var(--brand-bg) 68%)"
-            cta_g = f"linear-gradient({(grad_angle + 15) % 360}deg in oklch, var(--brand-primary), color-mix(in oklch, var(--brand-secondary) 38%, var(--brand-primary)))"
-            glow_g = f"radial-gradient(ellipse 90% 50% at {glow_anchor}, color-mix(in oklch, var(--brand-primary) {gp}, transparent), transparent 70%)"
+            hero_g = _smooth_hero("var(--brand-primary)", hp * 0.85, grad_angle)
+            glow_g = _smooth_glow("var(--brand-primary)", gp * 0.90, glow_anchor)
         elif grad_strat == "abyssal_mesh":
-            hero_g = f"radial-gradient(circle at {glow_anchor}, color-mix(in oklch, var(--brand-primary) {hp}, transparent), transparent 62%), linear-gradient({grad_angle}deg in oklch, var(--brand-surface), var(--brand-bg) 78%)"
-            cta_g = f"linear-gradient({grad_angle}deg in oklch, var(--brand-primary), color-mix(in oklch, var(--brand-accent) 32%, var(--brand-primary)))"
-            glow_g = f"radial-gradient(ellipse 85% 60% at {glow_anchor}, color-mix(in oklch, var(--brand-primary) {gp}, transparent), color-mix(in oklch, var(--brand-accent) 10%, transparent) 45%, transparent 75%)"
+            hero_g = _smooth_hero("var(--brand-primary)", hp, grad_angle)
+            glow_g = f"{_smooth_glow('var(--brand-primary)', gp, glow_anchor)}, {_smooth_glow('var(--brand-accent)', gp * 0.45, '82% 88%')}"
         elif grad_strat == "solar_crown":
-            hero_g = f"linear-gradient({grad_angle}deg in oklch, color-mix(in oklch, var(--brand-accent) {hp}, var(--brand-surface)), var(--brand-bg) 74%)"
-            cta_g = f"linear-gradient(125deg in oklch, var(--brand-primary), color-mix(in oklch, var(--brand-accent) 42%, var(--brand-primary)))"
-            glow_g = f"radial-gradient(circle at {glow_anchor}, color-mix(in oklch, var(--brand-accent) {gp}, transparent), transparent 68%)"
+            hero_g = _smooth_hero("var(--brand-accent)", hp * 0.90, grad_angle)
+            glow_g = _smooth_glow("var(--brand-accent)", gp * 0.95, glow_anchor)
         elif grad_strat == "mineral_sheen":
-            hero_g = f"linear-gradient({grad_angle}deg in oklch, var(--brand-surface), color-mix(in oklch, var(--brand-primary) 10%, var(--brand-bg)) 78%)"
-            cta_g = f"linear-gradient(160deg in oklch, var(--brand-primary), color-mix(in oklch, var(--brand-text) 14%, var(--brand-primary)))"
-            glow_g = f"radial-gradient(ellipse 75% 45% at {glow_anchor}, color-mix(in oklch, var(--brand-primary) 18%, transparent), transparent 72%)"
+            hero_g = _smooth_hero("var(--brand-primary)", hp * 0.70, grad_angle)
+            glow_g = _smooth_glow("var(--brand-primary)", gp * 0.78, glow_anchor)
         elif grad_strat == "prism_kinetic":
-            hero_g = f"linear-gradient({grad_angle}deg in oklch, color-mix(in oklch, var(--brand-primary) {hp}, var(--brand-surface)), color-mix(in oklch, var(--brand-accent) 10%, var(--brand-bg)) 76%)"
-            cta_g = f"linear-gradient({(grad_angle + 30) % 360}deg in oklch, var(--brand-primary), var(--brand-accent))"
-            glow_g = f"radial-gradient(ellipse 88% 58% at {glow_anchor}, color-mix(in oklch, var(--brand-accent) {gp}, transparent), transparent 72%)"
+            hero_g = _smooth_hero("var(--brand-primary)", hp * 0.95, grad_angle)
+            glow_g = f"{_smooth_glow('var(--brand-accent)', gp * 0.85, glow_anchor)}, {_smooth_glow('var(--brand-primary)', gp * 0.55, '15% 85%')}"
         else:  # editorial_horizon
-            hero_g = f"linear-gradient({grad_angle}deg in oklch, color-mix(in oklch, var(--brand-primary) {hp}, var(--brand-surface)), var(--brand-bg) 72%)"
-            cta_g = f"linear-gradient(135deg in oklch, var(--brand-primary), color-mix(in oklch, var(--brand-accent) 34%, var(--brand-primary)))"
-            glow_g = f"radial-gradient(ellipse 85% 55% at {glow_anchor}, color-mix(in oklch, var(--brand-primary) {gp}, transparent), transparent 72%)"
+            hero_g = _smooth_hero("var(--brand-primary)", hp * 0.88, grad_angle)
+            glow_g = _smooth_glow("var(--brand-primary)", gp * 0.92, glow_anchor)
         return {"hero": hero_g, "cta": cta_g, "glow": glow_g}
 
     def _shadow_set(is_dark: bool) -> Dict[str, str]:

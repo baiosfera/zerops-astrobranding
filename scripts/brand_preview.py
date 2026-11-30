@@ -37,12 +37,21 @@ from oraculo_morphology import (  # noqa: E402
 )
 
 
-ENGINE_VERSION = "2.0"
+ENGINE_VERSION = "2.1"
 
 SERIF_FAMILIES = {
     "source serif 4", "literata", "eb garamond", "bodoni moda",
     "spectral", "bitter", "brygada 1918", "crimson pro", "lora",
 }
+
+LAYOUT_OPTIONS = [
+    ("asymmetric_editorial_7_5", "Texto Izq + Prueba Der (7/5)"),
+    ("inverted_editorial_5_7", "Prueba Izq + Texto Der (5/7)"),
+    ("monolith_centered_pillar", "Editorial Centrado"),
+    ("split_balanced_50_50", "Split 50/50 Equilibrado"),
+    ("bento_modular_3x2", "Bento Modular (3 Cols)"),
+    ("swiss_manifesto_stack", "Manifiesto Full-Width"),
+]
 
 SYMBOL_STYLES = [
     ("bare_mono", "Monograma Puro"),
@@ -81,8 +90,8 @@ def _sanitize_svg(svg_content: str, prefix: str, default_fill: str = "", label: 
     for old_id in set(re.findall(r'\bid="([^"]+)"', svg_content)):
         new_id = f"{prefix}_{old_id}"
         out = out.replace(f'id="{old_id}"', f'id="{new_id}"').replace(f"url(#{old_id})", f"url(#{new_id})").replace(f'href="#{old_id}"', f'href="#{new_id}"')
-    out = re.sub(r'(\bstyle="[^"]*?)\bfill\s*:[^;"]+;?', r"\1", out, flags=re.IGNORECASE)
-    out = re.sub(r'\s+fill="(?:#0+|black|currentColor)"', "", out, flags=re.IGNORECASE)
+    out = re.sub(r'(\bstyle="[^"]*?)\b(?:fill|stroke)\s*:[^;"]+;?', r"\1", out, flags=re.IGNORECASE)
+    out = re.sub(r'\s+(?:fill|stroke)="(?!none\b)[^"]*"', "", out, flags=re.IGNORECASE)
     vb_m = re.search(r'viewBox="([^"]+)"', out, flags=re.IGNORECASE)
     w_attr, h_attr = 320, 72
     if vb_m:
@@ -158,8 +167,7 @@ def _extract_chroma_ecosystems(chroma_manifest: Optional[Dict[str, Any]], dna_va
         })
     sel_id = chroma_manifest.get("selected_ecosystem_id") or ecos_out[0]["id"]
     sel_eco = next((e for e in ecos_out if e["id"] == sel_id), ecos_out[0])
-    rec_mode = str(sel_eco.get("recommended_mode") or chroma_manifest.get("recommended_mode") or "dark").lower()
-    return ecos_out, sel_eco["id"], ("light" if rec_mode == "light" else "dark")
+    return ecos_out, sel_eco["id"], "dark"
 
 
 def _extract_font_ecosystems(font_manifest: Optional[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], str, List[str]]:
@@ -341,6 +349,7 @@ def render_unified_preview_html(
           <div class="cta-row">
             <button type="button" class="ctrl assign-envato-btn" data-role="logo" data-uuid="{html_lib.escape(uuid)}" data-name="{f_title}" data-url="{u_url}">Usar como Logo</button>
             <button type="button" class="ctrl assign-envato-btn" data-role="monogram" data-uuid="{html_lib.escape(uuid)}" data-name="{f_title}" data-url="{u_url}">Usar como Monograma</button>
+            <button type="button" class="ctrl assign-envato-btn" data-role="both" data-uuid="{html_lib.escape(uuid)}" data-name="{f_title}" data-url="{u_url}">Usar en Ambos</button>
           </div>
           <p class="body-sample" style="font-family:'{body_fam}', system-ui, sans-serif"><strong>{body_fam}:</strong> Sistemas editoriales y comerciales con jerarquía nítida.</p>
         </article>""")
@@ -373,10 +382,18 @@ def render_unified_preview_html(
         for mk in ("dark", "light"):
             v = eco[mk]
             au = (eco.get("audit") or {}).get(mk) or {}
+            local_vars = ";".join(
+                f"{vk}:{v[vk]}"
+                for vk in (
+                    "--brand-bg", "--brand-surface", "--brand-surface-elevated", "--brand-border",
+                    "--brand-text", "--brand-text-body", "--brand-muted", "--brand-primary",
+                    "--brand-on-primary", "--brand-accent", "--brand-on-accent", "--brand-secondary",
+                )
+            )
             sw_html = "".join(f'<span class="sw-pill" style="border-color:{v["--brand-border"]}"><i style="background:{v[k]}"></i><b>{lbl}</b> {v[k]}</span>' for lbl, k in (("bg", "--brand-bg"), ("surf", "--brand-surface"), ("prim", "--brand-primary"), ("acc", "--brand-accent"), ("txt", "--brand-text")))
             panes.append(f"""
-            <div class="mode-view" data-mode="{mk}" style="background:{v['--brand-glow-radial']}, {v['--brand-bg']}; color:{v['--brand-text']}; border:1px solid {v['--brand-border']}; border-radius:var(--brand-radius-card)">
-              <div class="surface-card brand-card" style="background:{v['--brand-gradient-hero']}; border:1px solid {v['--brand-border']}; box-shadow:{v['--brand-shadow-card']}, {v['--brand-surface-highlight']}">
+            <div class="mode-view" data-mode="{mk}" style="{local_vars}; background:{v['--brand-glow-radial']}, {v['--brand-bg']}; color:{v['--brand-text']}; border:1px solid {v['--brand-border']}; border-radius:var(--brand-radius-card)">
+              <div class="surface-card brand-card" style="background:{v['--brand-surface']}; border:1px solid {v['--brand-border']}; box-shadow:{v['--brand-shadow-card']}, {v['--brand-surface-highlight']}">
                 <div class="card-top"><span class="pill" style="color:{v['--brand-accent']}">{html_lib.escape(vslug)} · {mk.upper()}</span><span class="metrics">WCAG {au.get('body_to_bg_ratio','—')}:1 · Lc {au.get('body_lc','—')}</span></div>
                 <h4 style="color:{v['--brand-text']}">Dirección cromática OKLCH</h4>
                 <p style="color:{v['--brand-text-body']}">Lectura AAA sostenida y elevación por luminancia real.</p>
@@ -437,6 +454,8 @@ def render_unified_preview_html(
     eco_options = "".join(f'<option value="{html_lib.escape(e["id"])}"{" selected" if e["id"] == sel_eco_id else ""}>{html_lib.escape(e["name"])}</option>' for e in ecos)
     font_options = "".join(f'<option value="{html_lib.escape(f["id"])}"{" selected" if f["id"] == sel_font_id else ""}>{html_lib.escape(f["display_family"])} + {html_lib.escape(f["body_family"])}</option>' for f in font_ecos)
     dna_options = "".join(f'<option value="{html_lib.escape(d["id"])}"{" selected" if d["id"] == sel_dna_id else ""}>{html_lib.escape(d["name"])}</option>' for d in dna_variants)
+    init_layout = ly.get("layout_archetype", "asymmetric_editorial_7_5")
+    layout_options = "".join(f'<option value="{lid}"{" selected" if lid == init_layout else ""}>{html_lib.escape(lname)}</option>' for lid, lname in LAYOUT_OPTIONS)
     sym_options = "".join(f'<option value="{sid}">{html_lib.escape(sname)}</option>' for sid, sname in SYMBOL_STYLES)
     kin_options = "".join(f'<option value="{kid}">{html_lib.escape(kname)}</option>' for kid, kname, _ in KINETIC_PRESETS)
 
@@ -451,15 +470,18 @@ def render_unified_preview_html(
         "selectedEco": sel_eco_id,
         "selectedFontEco": sel_font_id,
         "selectedDna": sel_dna_id,
+        "selectedLayout": init_layout,
         "selectedSymbolStyle": "circle_seal",
         "selectedKinetic": "staggered_precision",
-        "defaultMode": default_mode,
+        "kineticDelayMs": 450,
+        "kineticDurationMs": 1400,
+        "defaultMode": "dark",
         "symbolSvgRaw": sm.get("svg_mono") or "",
         "svgByUuid": svg_by_uuid,
     }, ensure_ascii=False)
 
     return f"""<!DOCTYPE html>
-<html lang="es" data-theme="{html_lib.escape(default_mode)}" data-layout-archetype="{html_lib.escape(ly.get('layout_archetype','asymmetric_editorial_7_5'))}" data-button-style="{html_lib.escape(cg.get('button_style','solid_bevel_glow'))}">
+<html lang="es" data-theme="dark" data-layout-archetype="{html_lib.escape(init_layout)}" data-button-style="{html_lib.escape(cg.get('button_style','solid_bevel_glow'))}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -480,6 +502,8 @@ def render_unified_preview_html(
     --brand-motion-hover: {ki.get('duration_hover','0.236s')};
     --brand-motion-reveal: {ki.get('duration_reveal','0.618s')};
     --brand-ease-primary: {ki.get('easing_reveal','cubic-bezier(0.16, 1, 0.3, 1)')};
+    --kinetic-delay: 450ms;
+    --kinetic-duration: 1400ms;
     --font-display: '{html_lib.escape(sel_font_obj["display_family"])}', {disp_gen};
     --font-body: '{html_lib.escape(sel_font_obj["body_family"])}', system-ui, sans-serif;
     --font-accent: '{html_lib.escape(sel_font_obj["accent_family"])}', {acc_gen};
@@ -522,56 +546,80 @@ def render_unified_preview_html(
   html[data-button-style="split_frame"] .btn-primary {{ background: var(--brand-surface-elevated); color: var(--brand-text); border: 1px solid var(--brand-primary); box-shadow: 4px 4px 0 var(--brand-primary); }}
   html[data-button-style="monolith_slab"] .btn-primary {{ background: var(--brand-primary); color: var(--brand-on-primary); box-shadow: none; letter-spacing: 0.02em; }}
 
-  .brand-card {{ background: var(--brand-gradient-hero); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-card); padding: var(--brand-card-padding); box-shadow: var(--brand-shadow-card), var(--brand-surface-highlight); }}
+  .brand-card {{ background: var(--brand-surface); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-card); padding: var(--brand-card-padding); box-shadow: var(--brand-shadow-card), var(--brand-surface-highlight); }}
   .brand-card.selected, .eco-card.selected {{ border-color: var(--brand-primary); }}
-  .landing-stage {{ background: var(--brand-glow-radial), var(--brand-bg); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-card); overflow: hidden; box-shadow: var(--brand-shadow-card); margin: 0 auto; transition: max-width var(--brand-motion-reveal) var(--brand-ease-primary); }}
+  .landing-stage {{ position: relative; background: var(--brand-glow-radial), var(--brand-gradient-hero), var(--brand-bg); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-card); overflow: hidden; box-shadow: var(--brand-shadow-card); margin: 0 auto; transition: max-width var(--brand-motion-reveal) var(--brand-ease-primary); }}
+  .landing-stage::before {{ content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0.022; mix-blend-mode: overlay; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }}
+  .landing-stage > * {{ position: relative; z-index: 2; }}
   .landing-stage.is-mobile {{ max-width: 390px; }}
   .lp-wrap {{ max-width: var(--brand-container-max); margin: 0 auto; padding: 0 24px; }}
-  .lp-header {{ display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 16px 24px; border-bottom: 1px solid var(--brand-border); background: color-mix(in oklch, var(--brand-surface) 70%, transparent); }}
+  .lp-header {{ display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 16px 24px; border-bottom: 1px solid var(--brand-border); background: color-mix(in oklch, var(--brand-surface) 72%, transparent); }}
   .lp-brand {{ display: flex; align-items: center; gap: 12px; color: var(--brand-text); min-width: 0; }}
   .lp-brand-title {{ font-family: var(--font-display); font-weight: var(--display-weight); letter-spacing: var(--display-tracking); font-size: 22px; color: var(--brand-text); line-height: 1.05; }}
   .lp-brand-svg svg {{ height: 26px; width: auto; max-width: 180px; display: block; }}
   .lp-brand-svg svg, .lp-brand-svg svg * {{ fill: var(--brand-text) !important; }}
+  .lp-brand-svg img {{ filter: url(#chromaTintText); }}
   .lp-nav {{ display: flex; gap: 18px; align-items: center; }}
   .lp-nav a {{ color: var(--brand-muted); text-decoration: none; font-size: 13px; font-weight: 600; }}
   .landing-stage.is-mobile .lp-nav {{ display: none; }}
 
-  /* Symbol & Monogram 6 Styles */
-  .sym-badge {{ width: 42px; height: 42px; display: inline-flex; align-items: center; justify-content: center; font-family: var(--font-display); font-weight: 700; font-size: 16px; color: var(--brand-primary); flex-shrink: 0; }}
+  /* Symbol & Monogram 6 Styles (100% Live Chroma-Reactive) */
+  .sym-badge {{ width: 42px; height: 42px; display: inline-flex; align-items: center; justify-content: center; font-family: var(--font-display); font-weight: 700; font-size: 16px; color: var(--brand-primary); flex-shrink: 0; transition: color var(--brand-motion-hover) var(--brand-ease-primary), border-color var(--brand-motion-hover) var(--brand-ease-primary), background var(--brand-motion-hover) var(--brand-ease-primary); }}
   .sym-badge svg {{ width: 72%; height: 72%; display: block; }}
-  .sym-badge svg, .sym-badge svg * {{ fill: currentColor !important; }}
-  .sym-style-bare_mono {{ background: transparent; }}
-  .sym-style-circle_seal {{ border-radius: 999px; border: 1.5px solid var(--brand-primary); background: color-mix(in oklch, var(--brand-primary) 12%, transparent); }}
-  .sym-style-squircle_badge {{ border-radius: 12px; background: var(--brand-primary); color: var(--brand-on-primary); }}
-  .sym-style-diamond_frame {{ border-radius: 6px; border: 1.5px solid var(--brand-accent); color: var(--brand-accent); transform: rotate(45deg); }}
+  .sym-badge svg, .sym-badge svg * {{ fill: currentColor !important; stroke: none; }}
+  .sym-badge img {{ width: 76%; height: 76%; object-fit: contain; display: block; filter: url(#chromaTintPrimary); }}
+  .sym-style-bare_mono {{ background: transparent; color: var(--brand-primary); }}
+  .sym-style-circle_seal {{ border-radius: 999px; border: 1.5px solid var(--brand-primary); color: var(--brand-primary); background: color-mix(in oklch, var(--brand-primary) 14%, var(--brand-surface)); box-shadow: inset 0 0 12px color-mix(in oklch, var(--brand-primary) 18%, transparent); }}
+  .sym-style-squircle_badge {{ border-radius: 12px; background: var(--brand-gradient-cta); color: var(--brand-on-primary); box-shadow: var(--brand-shadow-cta); }}
+  .sym-style-squircle_badge img, .sym-style-dual_tone_emblem img {{ filter: url(#chromaTintOnPrimary); }}
+  .sym-style-diamond_frame {{ border-radius: 6px; border: 1.5px solid var(--brand-accent); color: var(--brand-accent); background: color-mix(in oklch, var(--brand-accent) 12%, var(--brand-surface)); transform: rotate(45deg); }}
   .sym-style-diamond_frame > * {{ transform: rotate(-45deg); }}
-  .sym-style-architectural_box {{ border-radius: 3px; border: 1.5px solid var(--brand-text); color: var(--brand-text); background: var(--brand-surface); }}
-  .sym-style-dual_tone_emblem {{ border-radius: 12px; background: linear-gradient(135deg in oklch, var(--brand-primary), var(--brand-accent)); color: var(--brand-on-primary); }}
+  .sym-style-diamond_frame img {{ filter: url(#chromaTintAccent); }}
+  .sym-style-architectural_box {{ border-radius: 4px; border: 1.5px solid var(--brand-primary); color: var(--brand-text); background: var(--brand-surface-elevated); box-shadow: inset 0 1px 0 color-mix(in oklch, var(--brand-accent) 32%, transparent); }}
+  .sym-style-architectural_box img {{ filter: url(#chromaTintText); }}
+  .sym-style-dual_tone_emblem {{ border-radius: 12px; border: 1px solid color-mix(in oklch, var(--brand-accent) 55%, transparent); background: linear-gradient(135deg in oklch, var(--brand-primary) 0%, color-mix(in oklch, var(--brand-accent) 42%, var(--brand-primary)) 100%); color: var(--brand-on-primary); }}
 
-  /* 6 Kinetic 60fps GPU-Only Presets */
-  @keyframes kReveal {{ 0% {{ opacity: 0; transform: translateY(10px) scale(0.95); }} 100% {{ opacity: 1; transform: none; }} }}
-  @keyframes kBreath {{ 0%, 100% {{ transform: scale(1); }} 50% {{ transform: scale(1.08); }} }}
-  @keyframes kStagger {{ 0%, 100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-5px); }} }}
-  @keyframes kFloat {{ 0%, 100% {{ transform: translateY(0) rotate(0deg); }} 50% {{ transform: translateY(-5px) rotate(2.8deg); }} }}
-  @keyframes kPulse {{ 0%, 100% {{ transform: scale(1); box-shadow: 0 0 0 0 color-mix(in oklch, var(--brand-primary) 45%, transparent); }} 50% {{ transform: scale(1.06); box-shadow: 0 0 0 10px transparent; }} }}
-  @keyframes kCounter {{ 0%, 100% {{ transform: translateX(0); }} 50% {{ transform: translateX(4px); }} }}
+  /* 6 Kinetic 60fps GPU-Only Presets (Configurable Delay + Duration) */
+  @keyframes kReveal {{ 0% {{ opacity: 0; transform: translateY(14px) scale(0.92); }} 100% {{ opacity: 1; transform: none; }} }}
+  @keyframes kBreath {{ 0%, 100% {{ transform: scale(1); }} 50% {{ transform: scale(1.07); }} }}
+  @keyframes kStagger {{ 0%, 100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-6px); }} }}
+  @keyframes kFloat {{ 0%, 100% {{ transform: translateY(0) rotate(0deg); }} 50% {{ transform: translateY(-6px) rotate(3deg); }} }}
+  @keyframes kPulse {{ 0%, 100% {{ transform: scale(1); box-shadow: 0 0 0 0 color-mix(in oklch, var(--brand-primary) 42%, transparent); }} 50% {{ transform: scale(1.06); box-shadow: 0 0 0 10px transparent; }} }}
+  @keyframes kCounter {{ 0%, 100% {{ transform: translateX(0); }} 50% {{ transform: translateX(5px); }} }}
   @keyframes kShimmer {{ 0%, 100% {{ opacity: 1; transform: scale(1); }} 50% {{ opacity: 0.72; transform: scale(1.05); }} }}
-  .kinetic-editorial_reveal.is-playing .k-mark {{ animation: kReveal 700ms var(--brand-ease-primary) both, kBreath 3.2s ease-in-out 700ms infinite; }}
-  .kinetic-staggered_precision.is-playing .k-mark {{ animation: kStagger 2.8s ease-in-out infinite; }}
-  .kinetic-orbital_float.is-playing .k-mark {{ animation: kFloat 3.6s ease-in-out infinite; }}
-  .kinetic-magnetic_pulse.is-playing .k-mark {{ animation: kPulse 2.6s ease-in-out infinite; }}
-  .kinetic-counter_assemble.is-playing .k-mark {{ animation: kCounter 3.2s ease-in-out infinite; }}
-  .kinetic-jewel_shimmer.is-playing .k-mark {{ animation: kShimmer 3.0s ease-in-out infinite; }}
-  body.no-loop .k-mark {{ animation: none !important; }}
+  .landing-stage.is-playing .lp-hero-copy {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both; }}
+  .landing-stage.is-playing .lp-proof-card {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) calc(var(--kinetic-delay) + 140ms) both; }}
+  .kinetic-editorial_reveal.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kBreath calc(var(--kinetic-duration) * 2.2) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  .kinetic-staggered_precision.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kStagger calc(var(--kinetic-duration) * 2.0) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  .kinetic-orbital_float.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kFloat calc(var(--kinetic-duration) * 2.4) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  .kinetic-magnetic_pulse.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kPulse calc(var(--kinetic-duration) * 1.9) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  .kinetic-counter_assemble.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kCounter calc(var(--kinetic-duration) * 2.1) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  .kinetic-jewel_shimmer.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kShimmer calc(var(--kinetic-duration) * 2.1) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  body.no-loop .k-mark, body.no-loop .lp-hero-copy, body.no-loop .lp-proof-card {{ animation: none !important; opacity: 1 !important; transform: none !important; }}
 
+  /* 6 Independent Landing Layout Archetypes */
   .lp-hero {{ padding: var(--brand-space-section) 0; }}
   .lp-hero-grid {{ display: grid; grid-template-columns: var(--hero-cols); gap: 26px; align-items: center; }}
   .lp-hero-grid > *, .asym-grid > *, .method-box > * {{ min-width: 0; }}
+  html[data-layout-archetype="asymmetric_editorial_7_5"] .lp-hero-grid {{ grid-template-columns: 7fr 5fr; }}
+  html[data-layout-archetype="inverted_editorial_5_7"] .lp-hero-grid {{ grid-template-columns: 5fr 7fr; }}
+  html[data-layout-archetype="inverted_editorial_5_7"] .lp-hero-copy {{ order: 2; }}
+  html[data-layout-archetype="inverted_editorial_5_7"] .lp-proof-card {{ order: 1; }}
+  html[data-layout-archetype="inverted_editorial_5_7"] .asym-grid {{ grid-template-columns: 1fr 1.35fr; }}
   html[data-layout-archetype="monolith_centered_pillar"] .lp-hero-grid {{ grid-template-columns: 1fr; text-align: center; justify-items: center; }}
-  html[data-layout-archetype="monolith_centered_pillar"] .lp-hero-copy {{ display: flex; flex-direction: column; align-items: center; }}
-  html[data-layout-archetype="gallery_horizontal_flow"] .lp-hero-copy {{ order: 2; }}
-  html[data-layout-archetype="gallery_horizontal_flow"] .lp-proof-card {{ order: 1; }}
-  .landing-stage.is-mobile .lp-hero-grid {{ grid-template-columns: 1fr; text-align: left; }}
+  html[data-layout-archetype="monolith_centered_pillar"] .lp-hero-copy {{ display: flex; flex-direction: column; align-items: center; max-width: 48rem; }}
+  html[data-layout-archetype="monolith_centered_pillar"] .lp-proof-card {{ width: min(100%, 44rem); text-align: left; }}
+  html[data-layout-archetype="split_balanced_50_50"] .lp-hero-grid {{ grid-template-columns: 1fr 1fr; }}
+  html[data-layout-archetype="split_balanced_50_50"] .asym-grid {{ grid-template-columns: 1fr 1fr; }}
+  html[data-layout-archetype="bento_modular_3x2"] .lp-hero-grid {{ grid-template-columns: 1.15fr 0.85fr; }}
+  html[data-layout-archetype="bento_modular_3x2"] .asym-grid {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+  html[data-layout-archetype="bento_modular_3x2"] .asym-stack {{ display: contents; }}
+  html[data-layout-archetype="swiss_manifesto_stack"] .lp-hero-grid {{ grid-template-columns: 1fr; }}
+  html[data-layout-archetype="swiss_manifesto_stack"] .asym-grid {{ grid-template-columns: 1fr; }}
+  html[data-layout-archetype="swiss_manifesto_stack"] .method-box {{ grid-template-columns: 1fr; }}
+  .landing-stage.is-mobile .lp-hero-grid {{ grid-template-columns: 1fr !important; text-align: left; }}
+  .landing-stage.is-mobile .lp-hero-copy {{ order: 1 !important; align-items: flex-start; }}
+  .landing-stage.is-mobile .lp-proof-card {{ order: 2 !important; }}
   .lp-hero h1 {{ font-size: clamp(2.1rem, 1.5rem + 2.4vw, 3.6rem); margin-bottom: 14px; }}
   .lp-hero h1 em {{ font-family: var(--font-accent); font-style: italic; color: var(--brand-accent); font-weight: 500; }}
   .lp-subtitle {{ font-size: 17px; color: var(--brand-text-body); margin-bottom: 22px; }}
@@ -607,9 +655,11 @@ def render_unified_preview_html(
   .svg-container {{ background: var(--brand-glow-radial), var(--brand-bg); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-control); min-height: 80px; padding: 10px; display: flex; align-items: center; justify-content: center; overflow: hidden; margin: 8px 0; }}
   .svg-container svg {{ width: 100%; height: var(--preview-h); max-width: 100%; max-height: var(--preview-h); display: block; }}
   .svg-container svg, .svg-container svg * {{ fill: var(--brand-primary) !important; stroke: none; }}
-  .live-img {{ max-width: 100%; max-height: var(--preview-h); width: auto; height: auto; display: block; object-fit: contain; }}
+  .live-img {{ max-width: 100%; max-height: var(--preview-h); width: auto; height: auto; display: block; object-fit: contain; filter: url(#chromaTintPrimary); }}
   .envato-adder {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }}
-  .sym-stage {{ min-height: 86px; display: flex; align-items: center; justify-content: center; background: var(--brand-bg); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-control); margin: 10px 0; }}
+  .sym-stage {{ min-height: 86px; display: flex; align-items: center; justify-content: center; background: var(--brand-glow-radial), var(--brand-bg); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-control); margin: 10px 0; }}
+  .kinetic-controls-bar {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }}
+  .range-lbl {{ display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--brand-text-body); }}
   .sym-stage .sym-badge {{ width: 54px; height: 54px; font-size: 20px; }}
   .prov-box {{ margin-top: 16px; display: grid; gap: 8px; }}
   .prov-item {{ font-size: 12px; color: var(--brand-text-body); padding: 8px 12px; background: var(--brand-surface); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-control); }}
@@ -635,6 +685,14 @@ def render_unified_preview_html(
 </style>
 </head>
 <body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute;pointer-events:none">
+  <defs>
+    <filter id="chromaTintPrimary" color-interpolation-filters="sRGB"><feFlood id="floodPrimary" flood-color="{init_vars['--brand-primary']}" result="c"/><feComposite in="c" in2="SourceAlpha" operator="in"/></filter>
+    <filter id="chromaTintText" color-interpolation-filters="sRGB"><feFlood id="floodText" flood-color="{init_vars['--brand-text']}" result="c"/><feComposite in="c" in2="SourceAlpha" operator="in"/></filter>
+    <filter id="chromaTintOnPrimary" color-interpolation-filters="sRGB"><feFlood id="floodOnPrimary" flood-color="{init_vars['--brand-on-primary']}" result="c"/><feComposite in="c" in2="SourceAlpha" operator="in"/></filter>
+    <filter id="chromaTintAccent" color-interpolation-filters="sRGB"><feFlood id="floodAccent" flood-color="{init_vars['--brand-accent']}" result="c"/><feComposite in="c" in2="SourceAlpha" operator="in"/></filter>
+  </defs>
+</svg>
 <header class="studio-bar">
   <div class="studio-inner">
     <div class="studio-row">
@@ -648,8 +706,9 @@ def render_unified_preview_html(
         <button id="applyLiveBtn" class="ctrl active" type="button">Probar</button>
         <input id="monogramInput" class="ctrl ctrl-sm" type="text" maxlength="3" value="{html_lib.escape(copy['initials'])}" aria-label="Iniciales del monograma" title="Iniciales del monograma" />
         <button id="logoModeBtn" class="ctrl" type="button">Logo: Fuente Display</button>
+        <button id="replayKineticBtn" class="ctrl" type="button" title="Recargar animación Kinetic">↻ Recargar Animación</button>
         <button id="loopToggleBtn" class="ctrl active" type="button">Loop: ON</button>
-        <button id="themeToggleBtn" class="ctrl" type="button">Modo: {default_mode.upper()}</button>
+        <button id="themeToggleBtn" class="ctrl" type="button">Modo: DARK</button>
         <button id="viewportToggleBtn" class="ctrl" type="button">Vista: 1440px</button>
         <button id="achromBtn" class="ctrl" type="button">C=0</button>
         <button id="exportJsonBtn" class="ctrl active" type="button">Exportar JSON</button>
@@ -659,6 +718,7 @@ def render_unified_preview_html(
       <select id="ecoSelect" class="ctrl" aria-label="Chroma (6 mundos)">{eco_options}</select>
       <select id="fontEcoSelect" class="ctrl" aria-label="Fuentes (6 mundos)">{font_options}</select>
       <select id="dnaSelect" class="ctrl" aria-label="ADN Oráculo (6 variantes)">{dna_options}</select>
+      <select id="layoutSelect" class="ctrl" aria-label="Disposición de Landing (6)">{layout_options}</select>
       <select id="symbolSelect" class="ctrl" aria-label="Símbolo (6 estilos)">{sym_options}</select>
       <select id="kineticSelect" class="ctrl" aria-label="Kinetic (6 presets)">{kin_options}</select>
     </div>
@@ -676,7 +736,7 @@ def render_unified_preview_html(
 </nav>
 
 <section class="view-panel is-active" id="panel-landing" data-panel="landing">
-  <div class="landing-stage" id="landingStage">
+  <div class="landing-stage is-playing" id="landingStage">
     <header class="lp-header">
       <div class="lp-brand">
         <div class="kinetic-staggered_precision is-playing" id="lpKineticWrap"><div class="sym-badge sym-style-circle_seal k-mark" id="lpSymbolBadge"></div></div>
@@ -746,7 +806,7 @@ def render_unified_preview_html(
   <div class="brand-card envato-adder">
     <strong>Agregar fuente de Envato en vivo:</strong>
     <input id="customEnvatoUrl" class="ctrl ctrl-input" type="text" placeholder="https://app.envato.com/fonts/... o UUID" aria-label="URL o UUID de Envato" />
-    <select id="customEnvatoRole" class="ctrl" aria-label="Rol de la fuente"><option value="logo">Para Logo (Título)</option><option value="monogram">Para Monograma (Iniciales)</option></select>
+    <select id="customEnvatoRole" class="ctrl" aria-label="Rol de la fuente"><option value="logo">Para Logo (Título)</option><option value="monogram">Para Monograma (Iniciales)</option><option value="both">Para Ambos (Logo + Monograma)</option></select>
     <button id="addEnvatoBtn" class="ctrl active" type="button">Agregar y Previsualizar</button>
   </div>
   <div class="grid-cards" style="margin-bottom:16px">{''.join(wp_cards_html)}</div>
@@ -760,7 +820,14 @@ def render_unified_preview_html(
 </section>
 
 <section class="view-panel" id="panel-symbol" data-panel="symbol"><div class="grid-cards">{symbol_cards_html}</div></section>
-<section class="view-panel" id="panel-kinetic" data-panel="kinetic"><div class="grid-cards">{kinetic_cards_html}</div></section>
+<section class="view-panel" id="panel-kinetic" data-panel="kinetic">
+  <div class="brand-card kinetic-controls-bar">
+    <button type="button" class="brand-btn btn-primary" id="replayKineticTabBtn">↻ Recargar Animaciones</button>
+    <label class="range-lbl">Espera inicial: <input id="kineticDelayInput" type="range" min="0" max="2000" step="50" value="450" /> <strong id="kineticDelayVal">450ms</strong></label>
+    <label class="range-lbl">Duración: <input id="kineticDurationInput" type="range" min="400" max="3000" step="50" value="1400" /> <strong id="kineticDurationVal">1400ms</strong></label>
+  </div>
+  <div class="grid-cards">{kinetic_cards_html}</div>
+</section>
 
 <div class="modal-backdrop" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
   <div class="brand-card modal-card">
@@ -780,8 +847,11 @@ const STATE = {{
   ecoId: STUDIO.selectedEco,
   fontEcoId: STUDIO.selectedFontEco,
   dnaId: STUDIO.selectedDna,
+  layoutArchetype: STUDIO.selectedLayout || 'asymmetric_editorial_7_5',
   symbolStyle: STUDIO.selectedSymbolStyle,
   kineticPreset: STUDIO.selectedKinetic,
+  kineticDelayMs: STUDIO.kineticDelayMs ?? 450,
+  kineticDurationMs: STUDIO.kineticDurationMs ?? 1400,
   mode: STUDIO.defaultMode || 'dark',
   logoSource: 'display_web',
   logoText: STUDIO.brandDisplay,
@@ -796,6 +866,7 @@ function buildSelectionPayload() {{
   const eco = STUDIO.ecos[STATE.ecoId] || Object.values(STUDIO.ecos)[0];
   const fEco = STUDIO.fontEcos[STATE.fontEcoId] || Object.values(STUDIO.fontEcos)[0];
   const dna = STUDIO.dnaVariants[STATE.dnaId] || Object.values(STUDIO.dnaVariants)[0];
+  const slugifyFont = s => '@fontsource-variable/' + String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   return {{
     $schema: "orchesbrand-selection/v1",
     brand: STUDIO.brand,
@@ -811,16 +882,18 @@ function buildSelectionPayload() {{
       monogram_initials: STATE.monogramInitials,
       monogram_envato_url: (STATE.customMonogramEnvato && STATE.customMonogramEnvato.url) || fEco.monogram_url || "",
     }},
+    required_fontsource_packages: Array.from(new Set([slugifyFont(fEco.display_family), slugifyFont(fEco.body_family)])),
     morphology: {{
       dna_variant_id: dna.id,
       corner_shape: dna.corner_geometry.corner_shape,
       radius_card: dna.corner_geometry.radius_card,
       radius_control: dna.corner_geometry.radius_control,
       button_style: dna.corner_geometry.button_style,
-      layout_archetype: dna.layout_and_spacing.layout_archetype,
+      layout_archetype: STATE.layoutArchetype,
     }},
+    layout: {{ archetype: STATE.layoutArchetype }},
     symbol: {{ style: STATE.symbolStyle, initials: STATE.monogramInitials }},
-    kinetic: {{ preset: STATE.kineticPreset, loop: STATE.loopOn }},
+    kinetic: {{ preset: STATE.kineticPreset, loop: STATE.loopOn, delay_ms: STATE.kineticDelayMs, duration_ms: STATE.kineticDurationMs }},
   }};
 }}
 
@@ -841,24 +914,30 @@ function renderMonogramContent(targetEl, useEnvatoMonogram) {{
   targetEl.textContent = STATE.monogramInitials || STUDIO.initials;
 }}
 
-function applyStudioState(useEcoRecMode) {{
+function applyStudioState(syncLayoutFromDna) {{
   const eco = STUDIO.ecos[STATE.ecoId] || Object.values(STUDIO.ecos)[0];
   const fEco = STUDIO.fontEcos[STATE.fontEcoId] || Object.values(STUDIO.fontEcos)[0];
   const dna = STUDIO.dnaVariants[STATE.dnaId] || Object.values(STUDIO.dnaVariants)[0];
   if (!eco || !fEco || !dna) return;
 
-  if (useEcoRecMode && eco.recommended_mode) STATE.mode = eco.recommended_mode;
   document.documentElement.setAttribute('data-theme', STATE.mode);
   const vars = eco[STATE.mode] || eco.dark || eco.light || {{}};
   Object.entries(vars).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
 
-  // Apply ADN Oráculo DNA live
+  // Sync live SVG <feFlood> tint filters so Envato <img>s take active Chroma colors
+  const setFlood = (id, col) => {{ const f = document.getElementById(id); if (f && col) f.setAttribute('flood-color', col); }};
+  setFlood('floodPrimary', vars['--brand-primary']);
+  setFlood('floodText', vars['--brand-text']);
+  setFlood('floodOnPrimary', vars['--brand-on-primary']);
+  setFlood('floodAccent', vars['--brand-accent']);
+
+  // Apply ADN Oráculo DNA + independent Layout + Kinetic timing live
   const cg = dna.corner_geometry || {{}};
   const el = dna.elevation_and_light || {{}};
   const gr = dna.gradient_dna || {{}};
   const ly = dna.layout_and_spacing || {{}};
-  const ki = dna.kinetic_dna || {{}};
-  document.documentElement.setAttribute('data-layout-archetype', ly.layout_archetype || 'asymmetric_editorial_7_5');
+  if (syncLayoutFromDna && ly.layout_archetype) STATE.layoutArchetype = ly.layout_archetype;
+  document.documentElement.setAttribute('data-layout-archetype', STATE.layoutArchetype || 'asymmetric_editorial_7_5');
   document.documentElement.setAttribute('data-button-style', cg.button_style || 'solid_bevel_glow');
   document.documentElement.style.setProperty('--brand-radius-card', cg.radius_card || '16px');
   document.documentElement.style.setProperty('--brand-radius-control', cg.radius_control || '10px');
@@ -871,6 +950,8 @@ function applyStudioState(useEcoRecMode) {{
   document.documentElement.style.setProperty('--brand-gradient-cta', gr['cta_gradient_' + STATE.mode] || vars['--brand-gradient-cta']);
   document.documentElement.style.setProperty('--brand-glow-radial', gr['glow_radial_' + STATE.mode] || vars['--brand-glow-radial']);
   document.documentElement.style.setProperty('--brand-shadow-card', el['shadow_card_' + STATE.mode] || vars['--brand-shadow-card']);
+  document.documentElement.style.setProperty('--kinetic-delay', `${{STATE.kineticDelayMs}}ms`);
+  document.documentElement.style.setProperty('--kinetic-duration', `${{STATE.kineticDurationMs}}ms`);
 
   // Apply Typography live (including Header Brand Title!)
   const dispGen = ['source serif 4','literata','eb garamond','bodoni moda','spectral','bitter','brygada 1918'].includes(fEco.display_family.toLowerCase()) ? 'serif' : 'system-ui, sans-serif';
@@ -922,17 +1003,24 @@ function applyStudioState(useEcoRecMode) {{
   // Sync selects & labels
   const s = (id, val) => {{ const e = document.getElementById(id); if (e && e.value !== val) e.value = val; }};
   s('ecoSelect', STATE.ecoId); s('fontEcoSelect', STATE.fontEcoId); s('dnaSelect', STATE.dnaId);
-  s('symbolSelect', STATE.symbolStyle); s('kineticSelect', STATE.kineticPreset);
+  s('layoutSelect', STATE.layoutArchetype); s('symbolSelect', STATE.symbolStyle); s('kineticSelect', STATE.kineticPreset);
   const tb = document.getElementById('themeToggleBtn'); if (tb) tb.textContent = 'Modo: ' + STATE.mode.toUpperCase();
   const lb = document.getElementById('logoModeBtn'); if (lb) lb.textContent = STATE.logoSource === 'envato_svg' ? 'Logo: Envato SVG' : 'Logo: Fuente Display';
-  const pill = document.getElementById('dnaSummaryPill'); if (pill) pill.textContent = `${{cg.corner_shape}} · ${{cg.button_style}} · ${{ly.layout_archetype}}`;
+  const pill = document.getElementById('dnaSummaryPill'); if (pill) pill.textContent = `${{cg.corner_shape}} · ${{cg.button_style}} · ${{STATE.layoutArchetype}}`;
   const eb = document.getElementById('activeEcoBadge'); if (eb) eb.textContent = eco.name;
   const fb = document.getElementById('activeFontBadge'); if (fb) fb.textContent = `${{fEco.display_family}} + ${{fEco.body_family}}`;
-  const kb = document.getElementById('activeKinBadge'); if (kb) kb.textContent = STATE.kineticPreset;
-  const fm = document.getElementById('lpFooterMeta'); if (fm) fm.textContent = `Color: ${{eco.name}} · Fuentes: ${{fEco.display_family}} + ${{fEco.body_family}} · ADN: ${{dna.name}}`;
+  const kb = document.getElementById('activeKinBadge'); if (kb) kb.textContent = `${{STATE.kineticPreset}} (${{STATE.kineticDelayMs}}ms / ${{STATE.kineticDurationMs}}ms)`;
+  const fm = document.getElementById('lpFooterMeta'); if (fm) fm.textContent = `Color: ${{eco.name}} · Fuentes: ${{fEco.display_family}} + ${{fEco.body_family}} · Layout: ${{STATE.layoutArchetype}}`;
 
   document.querySelectorAll('.eco-card').forEach(c => c.classList.toggle('selected', c.getAttribute('data-eco-id') === eco.id));
   document.querySelectorAll('.dna-card').forEach(c => c.classList.toggle('selected', c.getAttribute('data-dna-id') === dna.id));
+}}
+
+function replayKineticAnimations() {{
+  const targets = [document.getElementById('landingStage'), document.getElementById('lpKineticWrap'), ...document.querySelectorAll('.kin-box')].filter(Boolean);
+  targets.forEach(el => el.classList.remove('is-playing'));
+  void document.body.offsetWidth;
+  targets.forEach(el => el.classList.add('is-playing'));
 }}
 
 function switchView(v) {{
@@ -943,11 +1031,24 @@ function switchView(v) {{
 
 document.addEventListener('DOMContentLoaded', () => {{
   document.querySelectorAll('.svg-container[data-uuid]').forEach(el => ORIG_SVG.set(el, el.innerHTML));
-  document.getElementById('ecoSelect')?.addEventListener('change', e => {{ STATE.ecoId = e.target.value; applyStudioState(true); }});
+  document.getElementById('ecoSelect')?.addEventListener('change', e => {{ STATE.ecoId = e.target.value; applyStudioState(false); }});
   document.getElementById('fontEcoSelect')?.addEventListener('change', e => {{ STATE.fontEcoId = e.target.value; applyStudioState(false); }});
-  document.getElementById('dnaSelect')?.addEventListener('change', e => {{ STATE.dnaId = e.target.value; applyStudioState(false); }});
+  document.getElementById('dnaSelect')?.addEventListener('change', e => {{ STATE.dnaId = e.target.value; applyStudioState(true); }});
+  document.getElementById('layoutSelect')?.addEventListener('change', e => {{ STATE.layoutArchetype = e.target.value; applyStudioState(false); }});
   document.getElementById('symbolSelect')?.addEventListener('change', e => {{ STATE.symbolStyle = e.target.value; applyStudioState(false); }});
-  document.getElementById('kineticSelect')?.addEventListener('change', e => {{ STATE.kineticPreset = e.target.value; applyStudioState(false); }});
+  document.getElementById('kineticSelect')?.addEventListener('change', e => {{ STATE.kineticPreset = e.target.value; applyStudioState(false); replayKineticAnimations(); }});
+  document.getElementById('replayKineticBtn')?.addEventListener('click', replayKineticAnimations);
+  document.getElementById('replayKineticTabBtn')?.addEventListener('click', replayKineticAnimations);
+  document.getElementById('kineticDelayInput')?.addEventListener('input', e => {{
+    STATE.kineticDelayMs = Math.max(0, parseInt(e.target.value || '450', 10));
+    const lbl = document.getElementById('kineticDelayVal'); if (lbl) lbl.textContent = `${{STATE.kineticDelayMs}}ms`;
+    applyStudioState(false);
+  }});
+  document.getElementById('kineticDurationInput')?.addEventListener('input', e => {{
+    STATE.kineticDurationMs = Math.max(200, parseInt(e.target.value || '1400', 10));
+    const lbl = document.getElementById('kineticDurationVal'); if (lbl) lbl.textContent = `${{STATE.kineticDurationMs}}ms`;
+    applyStudioState(false);
+  }});
   document.getElementById('monogramInput')?.addEventListener('input', e => {{ STATE.monogramInitials = (e.target.value || STUDIO.initials).toUpperCase(); applyStudioState(false); }});
   document.getElementById('logoModeBtn')?.addEventListener('click', () => {{ STATE.logoSource = STATE.logoSource === 'display_web' ? 'envato_svg' : 'display_web'; applyStudioState(false); }});
   document.getElementById('loopToggleBtn')?.addEventListener('click', () => {{
@@ -964,17 +1065,18 @@ document.addEventListener('DOMContentLoaded', () => {{
   }});
 
   document.querySelectorAll('.tab-pill[data-view-tab]').forEach(btn => btn.addEventListener('click', () => switchView(btn.getAttribute('data-view-tab') || 'landing')));
-  document.querySelectorAll('.apply-eco-btn').forEach(b => b.addEventListener('click', () => {{ STATE.ecoId = b.getAttribute('data-eco-id'); applyStudioState(true); switchView('landing'); }}));
+  document.querySelectorAll('.apply-eco-btn').forEach(b => b.addEventListener('click', () => {{ STATE.ecoId = b.getAttribute('data-eco-id'); applyStudioState(false); switchView('landing'); }}));
   document.querySelectorAll('.apply-font-btn').forEach(b => b.addEventListener('click', () => {{ STATE.fontEcoId = b.getAttribute('data-font-eco'); applyStudioState(false); switchView('landing'); }}));
-  document.querySelectorAll('.apply-dna-btn').forEach(b => b.addEventListener('click', () => {{ STATE.dnaId = b.getAttribute('data-dna-id'); applyStudioState(false); switchView('landing'); }}));
+  document.querySelectorAll('.apply-dna-btn').forEach(b => b.addEventListener('click', () => {{ STATE.dnaId = b.getAttribute('data-dna-id'); applyStudioState(true); switchView('landing'); }}));
   document.querySelectorAll('.apply-sym-btn').forEach(b => b.addEventListener('click', () => {{ STATE.symbolStyle = b.getAttribute('data-sym-style'); applyStudioState(false); switchView('landing'); }}));
-  document.querySelectorAll('.apply-kin-btn').forEach(b => b.addEventListener('click', () => {{ STATE.kineticPreset = b.getAttribute('data-kin-preset'); applyStudioState(false); switchView('landing'); }}));
+  document.querySelectorAll('.apply-kin-btn').forEach(b => b.addEventListener('click', () => {{ STATE.kineticPreset = b.getAttribute('data-kin-preset'); applyStudioState(false); replayKineticAnimations(); switchView('landing'); }}));
 
   const bindAssign = btn => btn.addEventListener('click', () => {{
     const role = btn.getAttribute('data-role');
     const info = {{ uuid: btn.getAttribute('data-uuid'), name: btn.getAttribute('data-name'), url: btn.getAttribute('data-url') }};
     if (role === 'logo') {{ STATE.customLogoEnvato = info; STATE.logoSource = 'envato_svg'; }}
-    else {{ STATE.customMonogramEnvato = info; }}
+    else if (role === 'monogram') {{ STATE.customMonogramEnvato = info; }}
+    else {{ STATE.customLogoEnvato = info; STATE.customMonogramEnvato = info; STATE.logoSource = 'envato_svg'; }}
     applyStudioState(false); switchView('landing');
   }});
   document.querySelectorAll('.assign-envato-btn').forEach(bindAssign);
@@ -982,7 +1084,7 @@ document.addEventListener('DOMContentLoaded', () => {{
   // Live Custom Envato URL/UUID loader (inspired by baiosfera/brandfont)
   document.getElementById('addEnvatoBtn')?.addEventListener('click', () => {{
     const raw = (document.getElementById('customEnvatoUrl')?.value || '').trim();
-    const role = document.getElementById('customEnvatoRole')?.value || 'logo';
+    const role = document.getElementById('customEnvatoRole')?.value || 'both';
     const m = raw.match(/([0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}})/i);
     if (!m) return;
     const uuid = m[1].toLowerCase();
@@ -991,11 +1093,12 @@ document.addEventListener('DOMContentLoaded', () => {{
     const card = document.createElement('article');
     card.className = 'font-card brand-card';
     card.dataset.ecoId = 'custom';
-    card.innerHTML = `<div class="card-head"><div><h3><a href="${{url}}" target="_blank" rel="noopener">Envato Custom (${{uuid.slice(0,8)}}) ↗</a></h3><span class="meta">Agregada en vivo · ${{role}}</span></div></div><div class="svg-container" data-uuid="${{uuid}}"><img class="live-img" alt="${{sampleTxt}}" src="https://elements.envato.com/font-preview.svg?itemUuid=${{uuid}}&text=${{encodeURIComponent(sampleTxt)}}&typed=1" /></div><div class="cta-row"><button type="button" class="ctrl assign-envato-btn" data-role="logo" data-uuid="${{uuid}}" data-name="Custom" data-url="${{url}}">Usar como Logo</button><button type="button" class="ctrl assign-envato-btn" data-role="monogram" data-uuid="${{uuid}}" data-name="Custom" data-url="${{url}}">Usar como Monograma</button></div>`;
+    card.innerHTML = `<div class="card-head"><div><h3><a href="${{url}}" target="_blank" rel="noopener">Envato Custom (${{uuid.slice(0,8)}}) ↗</a></h3><span class="meta">Agregada en vivo · ${{role}}</span></div></div><div class="svg-container" data-uuid="${{uuid}}"><img class="live-img" alt="${{sampleTxt}}" src="https://elements.envato.com/font-preview.svg?itemUuid=${{uuid}}&text=${{encodeURIComponent(sampleTxt)}}&typed=1" /></div><div class="cta-row"><button type="button" class="ctrl assign-envato-btn" data-role="logo" data-uuid="${{uuid}}" data-name="Custom" data-url="${{url}}">Usar como Logo</button><button type="button" class="ctrl assign-envato-btn" data-role="monogram" data-uuid="${{uuid}}" data-name="Custom" data-url="${{url}}">Usar como Monograma</button><button type="button" class="ctrl assign-envato-btn" data-role="both" data-uuid="${{uuid}}" data-name="Custom" data-url="${{url}}">Usar en Ambos</button></div>`;
     card.querySelectorAll('.assign-envato-btn').forEach(bindAssign);
     document.getElementById('envatoFontsGrid')?.prepend(card);
     if (role === 'logo') {{ STATE.customLogoEnvato = {{ uuid, name: 'Custom', url }}; STATE.logoSource = 'envato_svg'; }}
-    else {{ STATE.customMonogramEnvato = {{ uuid, name: 'Custom', url }}; }}
+    else if (role === 'monogram') {{ STATE.customMonogramEnvato = {{ uuid, name: 'Custom', url }}; }}
+    else {{ STATE.customLogoEnvato = {{ uuid, name: 'Custom', url }}; STATE.customMonogramEnvato = {{ uuid, name: 'Custom', url }}; STATE.logoSource = 'envato_svg'; }}
     applyStudioState(false);
   }});
 
@@ -1092,6 +1195,10 @@ def run_unit_tests() -> int:
         assert html_out.count('class="dna-card') == 6
         assert html_out.count('class="sym-card') == 6
         assert html_out.count('class="kin-card') == 6
+        assert 'id="layoutSelect"' in html_out and 'value="bento_modular_3x2"' in html_out
+        assert 'id="replayKineticBtn"' in html_out and 'id="kineticDelayInput"' in html_out and 'id="kineticDurationInput"' in html_out
+        assert 'value="both"' in html_out and 'id="chromaTintPrimary"' in html_out
+        assert 'data-theme="dark"' in html_out
 
         if shutil.which("node"):
             for i, s_body in enumerate(re.findall(r"<script[^>]*>(.*?)</script>", html_out, re.S)):
@@ -1113,17 +1220,26 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('fontEcoSelect').dispatchEvent(new Event('change'));
     document.getElementById('dnaSelect').value = 'dna_2_round_luminous';
     document.getElementById('dnaSelect').dispatchEvent(new Event('change'));
+    document.getElementById('layoutSelect').value = 'bento_modular_3x2';
+    document.getElementById('layoutSelect').dispatchEvent(new Event('change'));
     document.getElementById('symbolSelect').value = 'squircle_badge';
     document.getElementById('symbolSelect').dispatchEvent(new Event('change'));
     document.getElementById('kineticSelect').value = 'orbital_float';
     document.getElementById('kineticSelect').dispatchEvent(new Event('change'));
+    document.getElementById('kineticDelayInput').value = '700';
+    document.getElementById('kineticDelayInput').dispatchEvent(new Event('input'));
+    document.getElementById('kineticDurationInput').value = '1850';
+    document.getElementById('kineticDurationInput').dispatchEvent(new Event('input'));
+    document.getElementById('replayKineticBtn').click();
     document.getElementById('monogramInput').value = 'AU';
     document.getElementById('monogramInput').dispatchEvent(new Event('input'));
+    document.getElementById('customEnvatoRole').value = 'both';
     document.getElementById('customEnvatoUrl').value = 'https://app.envato.com/fonts/3bf72a6c-f550-4ad0-8503-2724a09ab234';
     document.getElementById('addEnvatoBtn').click();
     document.getElementById('exportJsonBtn').click();
     out.exported = JSON.parse(document.getElementById('exportJsonPre').textContent);
     out.layout = document.documentElement.getAttribute('data-layout-archetype');
+    out.theme = document.documentElement.getAttribute('data-theme');
     out.h1Font = getComputedStyle(document.querySelector('.lp-hero h1')).fontFamily;
     out.titleFont = getComputedStyle(document.getElementById('lpBrandTitle')).fontFamily;
     const pre = document.createElement('pre'); pre.id = '__E2E__'; pre.textContent = JSON.stringify(out);
@@ -1136,14 +1252,20 @@ window.addEventListener('DOMContentLoaded', () => {
             dom = subprocess.check_output([chrome_bin, "--headless=new", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=2000", "--dump-dom", f"file://{f_e2e}"], text=True, timeout=30)
             e2e = json.loads(html_lib.unescape(re.search(r'<pre id="__E2E__">(.*?)</pre>', dom, re.S).group(1)))
             assert e2e["errs"] == [], f"JS errors: {e2e['errs']}"
-            assert e2e["layout"] == "gallery_horizontal_flow"
+            assert e2e["theme"] == "dark"
+            assert e2e["layout"] == "bento_modular_3x2"
             assert e2e["exported"]["chroma"]["ecosystem_id"] == "eco_2"
+            assert e2e["exported"]["chroma"]["mode"] == "dark"
             assert e2e["exported"]["typography"]["ecosystem_id"] == "eco-2"
             assert e2e["exported"]["morphology"]["dna_variant_id"] == "dna_2_round_luminous"
+            assert e2e["exported"]["layout"]["archetype"] == "bento_modular_3x2"
             assert e2e["exported"]["symbol"]["style"] == "squircle_badge"
             assert e2e["exported"]["symbol"]["initials"] == "AU"
             assert e2e["exported"]["kinetic"]["preset"] == "orbital_float"
+            assert e2e["exported"]["kinetic"]["delay_ms"] == 700
+            assert e2e["exported"]["kinetic"]["duration_ms"] == 1850
             assert "3bf72a6c-f550-4ad0-8503-2724a09ab234" in e2e["exported"]["typography"]["logo_envato_url"]
+            assert "3bf72a6c-f550-4ad0-8503-2724a09ab234" in e2e["exported"]["typography"]["monogram_envato_url"]
     print(f"✅ BRAND_PREVIEW v{ENGINE_VERSION} UNIT + HEADLESS CHROME E2E TESTS PASSED (6x6x6x6x6 + live Envato URL + brand_selection.json)")
     return 0
 

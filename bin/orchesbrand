@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-ENGINE_VERSION = "5.1"
+ENGINE_VERSION = "5.2"
 
 
 SCRIPTS_CANDIDATES = [
@@ -338,18 +338,25 @@ def merge_brandbook_non_destructive(
         typo_block,
     ]
     if isinstance(locked_selection, dict):
-        sel_mode = (locked_selection.get("chroma") or {}).get("mode", "light")
+        sel_mode = (locked_selection.get("chroma") or {}).get("mode", "dark")
         sel_logo_src = (locked_selection.get("typography") or {}).get("logo_source", "display_web")
-        sel_sym = (locked_selection.get("symbol") or {}).get("style", "orbital_ring")
-        sel_kin = (locked_selection.get("kinetic") or {}).get("preset", "editorial_reveal")
+        sel_sym = (locked_selection.get("symbol") or {}).get("style", "circle_seal")
+        sel_kin_obj = locked_selection.get("kinetic") or {}
+        sel_kin = sel_kin_obj.get("preset", "staggered_precision")
+        sel_delay = int(sel_kin_obj.get("delay_ms", 450))
+        sel_dur = int(sel_kin_obj.get("duration_ms", 1400))
+        sel_layout = (locked_selection.get("layout") or {}).get("archetype") or (locked_selection.get("morphology") or {}).get("layout_archetype") or "asymmetric_editorial_7_5"
         css_lines.extend([
             "",
             "  /* Locked brand_selection.json runtime variables */",
             ":root {",
             f"  --brand-mode-default: {sel_mode};",
             f'  --brand-logo-source: "{sel_logo_src}";',
+            f'  --brand-layout-archetype: "{sel_layout}";',
             f'  --brand-symbol-style: "{sel_sym}";',
             f'  --brand-kinetic-preset: "{sel_kin}";',
+            f"  --brand-kinetic-delay: {sel_delay}ms;",
+            f"  --brand-kinetic-duration: {sel_dur}ms;",
             "}",
         ])
     css_path = target_dir / "brandbook-theme.css"
@@ -711,6 +718,24 @@ def apply_selection(
         astro_bb.write_text(json.dumps(merged_astro_bb, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         astro_synced = [str(astro_css), str(astro_sel), str(astro_bb)]
 
+    missing_pkgs: List[str] = []
+    if astro_repo is not None and (astro_repo / "package.json").is_file():
+        try:
+            pkg_json = json.loads((astro_repo / "package.json").read_text(encoding="utf-8"))
+            installed_deps = set((pkg_json.get("dependencies") or {}).keys()) | set((pkg_json.get("devDependencies") or {}).keys())
+            req_pkgs = list(selection.get("required_fontsource_packages") or [])
+            if not req_pkgs:
+                for key in ("display_web", "body_web"):
+                    fam = str(typo_sel.get(key) or "").strip().lower()
+                    if fam:
+                        slug = re.sub(r"[^a-z0-9]+", "-", fam).strip("-")
+                        req_pkgs.append(f"@fontsource-variable/{slug}")
+            missing_pkgs = [p for p in dict.fromkeys(req_pkgs) if p and p not in installed_deps]
+            if missing_pkgs:
+                print(f"[orchesbrand] warning: install missing font packages in {astro_repo}: bun add {' '.join(missing_pkgs)}", file=sys.stderr)
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[orchesbrand] warning reading {astro_repo / 'package.json'}: {exc}", file=sys.stderr)
+
     return {
         "brand": resolved_brand,
         "vertical": resolved_vertical,
@@ -718,6 +743,7 @@ def apply_selection(
         "applied_selection": str(selection_path),
         "generated": generated,
         **({"astro_repo_synced": astro_synced} if astro_synced else {}),
+        **({"missing_fontsource_packages": missing_pkgs} if missing_pkgs else {}),
     }
 
 
@@ -855,22 +881,30 @@ def run_unit_tests() -> int:
             "vertical_slug": "alpha-b2b",
             "chroma": {"ecosystem_id": chosen_eco, "mode": "dark"},
             "typography": {"ecosystem_id": "eco-3", "logo_source": "display_web", "logo_text": "OWNER STUDIO", "monogram_initials": "OS"},
-            "morphology": {"dna_variant_id": "dna_4_neo_pill_kinetic"},
-            "symbol": {"style": "orbital_ring", "initials": "OS"},
-            "kinetic": {"preset": "orbital_float", "loop": True},
+            "required_fontsource_packages": ["@fontsource-variable/spectral", "@fontsource-variable/golos-text"],
+            "morphology": {"dna_variant_id": "dna_4_neo_pill_kinetic", "layout_archetype": "bento_modular_3x2"},
+            "layout": {"archetype": "bento_modular_3x2"},
+            "symbol": {"style": "squircle_badge", "initials": "OS"},
+            "kinetic": {"preset": "orbital_float", "loop": True, "delay_ms": 600, "duration_ms": 1600},
         }, indent=2), encoding="utf-8")
+        (fake_astro / "package.json").write_text(json.dumps({"name": "fake-astro", "dependencies": {"astro": "5.0.0"}}), encoding="utf-8")
         apply_res = apply_selection(
             selection_path=sel_file, target_dir=ws_b2b, astro_repo=fake_astro,
             brand="ORACULO_OWNER", vertical="alpha-b2b", project_dir=proj_dev,
             brief_path=brief_p, shards_path=shards_p, vertical_json_path=v_b2b, no_live=True,
         )
         assert apply_res.get("astro_repo_synced")
+        assert "@fontsource-variable/spectral" in (apply_res.get("missing_fontsource_packages") or [])
         bb_applied = json.loads((ws_b2b / "brandbook.json").read_text(encoding="utf-8"))
         assert bb_applied["design_system"]["colors"]["recommended_mode"] == "dark"
         assert bb_applied["design_system"]["locked_selection"]["kinetic"]["preset"] == "orbital_float"
         assert bb_applied["design_system"]["typography"]["selected_ecosystem_id"] == "eco-3"
         astro_css_p = fake_astro / "src" / "styles" / "brandbook-theme.css"
-        assert astro_css_p.is_file() and '--brand-kinetic-preset: "orbital_float";' in astro_css_p.read_text(encoding="utf-8")
+        astro_css_txt = astro_css_p.read_text(encoding="utf-8")
+        assert '--brand-kinetic-preset: "orbital_float";' in astro_css_txt
+        assert '--brand-kinetic-delay: 600ms;' in astro_css_txt
+        assert '--brand-kinetic-duration: 1600ms;' in astro_css_txt
+        assert '--brand-layout-archetype: "bento_modular_3x2";' in astro_css_txt
         assert (fake_astro / "brand_selection.json").is_file()
         assert index_astro.read_text(encoding="utf-8") == original_astro_bytes
         assert (ws_b2b / "preview.html").is_file() and not (ws_b2b / "chroma_preview.html").exists()

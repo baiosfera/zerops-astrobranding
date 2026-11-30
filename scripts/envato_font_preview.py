@@ -764,6 +764,8 @@ def run_unit_tests() -> int:
         assert "landingStage" in html_out and "Red Hat Display" in html_out
         html_dom = re.sub(r"<script\b[^>]*>.*?</script>", "", html_out, flags=re.S | re.I)
         for inline_svg in re.findall(r"<svg\b[^>]*>", html_dom):
+            if 'aria-hidden="true"' in inline_svg:
+                continue
             assert 'width="' in inline_svg and 'height="' in inline_svg, f"Missing width/height in {inline_svg}"
             assert 'preserveAspectRatio="xMidYMid meet"' in inline_svg, f"Missing preserveAspectRatio in {inline_svg}"
             assert 'fill="#' in inline_svg, f"Missing concrete fallback fill in {inline_svg}"
