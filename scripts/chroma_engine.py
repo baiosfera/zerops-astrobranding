@@ -44,7 +44,7 @@ from oraculo_morphology import (  # noqa: E402
 )
 
 
-ENGINE_VERSION = "10.0"
+ENGINE_VERSION = "10.1"
 
 
 BANNED_SLOP_HEXES = {
@@ -1681,8 +1681,10 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "chroma_manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (out_dir / "chroma_preview.html").unlink(missing_ok=True)
+    (out_dir / "preview.html").unlink(missing_ok=True)
     if not args.no_preview:
-        (out_dir / "preview.html").write_text(render_chroma_preview_html(manifest), encoding="utf-8")
+        prev_slug = re.sub(r"[^a-z0-9_-]+", "_", str(manifest.get("vertical_slug") or manifest.get("brand") or "brand").lower()).strip("_") or "brand"
+        (out_dir / f"preview_{prev_slug}.html").write_text(render_chroma_preview_html(manifest), encoding="utf-8")
 
     audit = manifest["accessibility_audit"]
     print(f"✅ CHROMA ENGINE v{ENGINE_VERSION} COMPLETED FOR: {manifest['brand']}/{manifest.get('vertical_slug', 'root')} (source={manifest['source_ssot']}, selected={manifest['selected_ecosystem_id']}, default={manifest['recommended_mode']})")

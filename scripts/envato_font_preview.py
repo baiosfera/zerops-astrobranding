@@ -671,7 +671,12 @@ def process_batch(
                 for i, wp in enumerate(web_pairs)
             ],
         }
-    gallery_path = (output_html or (out_p / "preview.html")).resolve()
+    if output_html:
+        gallery_path = output_html.resolve()
+    else:
+        raw_slug = (fm_data or {}).get("vertical_slug") or (cm_data or {}).get("vertical_slug") or (fm_data or {}).get("brand") or (cm_data or {}).get("brand") or "brand"
+        safe_slug = re.sub(r"[^a-z0-9_-]+", "_", str(raw_slug).lower()).strip("_") or "brand"
+        gallery_path = (out_p / f"preview_{safe_slug}.html").resolve()
     gallery_path.parent.mkdir(parents=True, exist_ok=True)
     html_out = render_unified_preview_html(
         chroma_manifest=cm_data, font_manifest=fm_data, envato_items=all_gallery_items,
@@ -757,7 +762,7 @@ def run_unit_tests() -> int:
         assert gal_nohtml.name == "manifest.json" and not (tp / "previews_nohtml" / "preview.html").exists()
 
         gal = process_batch(entries, str(out_dir), chroma_path=cm_path, svg_fetcher=mock_svg, page_fetcher=mock_page, web_pairs=web_pairs, font_manifest_path=fm_path)
-        assert gal.exists() and gal.name == "preview.html"
+        assert gal.exists() and gal.name == "preview_aurelius.html"
         assert not (out_dir / "fontgen_preview.html").exists()
         html_out = gal.read_text(encoding="utf-8")
         assert "#f50023" in html_out and "wp-headline" in html_out and "Source Serif 4" in html_out

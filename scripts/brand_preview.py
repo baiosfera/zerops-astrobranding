@@ -38,7 +38,7 @@ from oraculo_morphology import (  # noqa: E402
 )
 
 
-ENGINE_VERSION = "3.0"
+ENGINE_VERSION = "3.1"
 
 SERIF_FAMILIES = {
     "source serif 4", "literata", "eb garamond", "bodoni moda",
@@ -543,7 +543,10 @@ def render_unified_preview_html(
           <div class="card-top"><span class="pill">{html_lib.escape(kname)}</span><span class="metrics">60fps GPU</span></div>
           <p class="meta">{html_lib.escape(kdesc)}</p>
           <div class="sym-stage"><div class="kin-box kinetic-{kid} is-playing"><div class="sym-badge sym-style-circle_seal k-mark" data-kin-preview="{kid}"></div></div></div>
-          <div class="cta-row"><button type="button" class="brand-btn btn-primary apply-kin-btn" data-kin-preset="{kid}">Aplicar Kinetic</button></div>
+          <div class="cta-row">
+            <button type="button" class="brand-btn btn-primary apply-kin-btn" data-kin-preset="{kid}">Aplicar Kinetic</button>
+            <button type="button" class="ctrl replay-one-kin-btn" title="Recargar esta animación">↻</button>
+          </div>
         </article>"""
         for kid, kname, kdesc in KINETIC_PRESETS
     )
@@ -594,7 +597,7 @@ def render_unified_preview_html(
     }, ensure_ascii=False)
 
     return f"""<!DOCTYPE html>
-<html lang="es" data-theme="dark" data-layout-archetype="{html_lib.escape(init_layout)}" data-mobile-layout="{html_lib.escape(init_mob_layout)}" data-grad-preset="{html_lib.escape(init_grad)}" data-button-style="{html_lib.escape(cg.get('button_style','solid_bevel_glow'))}">
+<html lang="es" data-theme="dark" data-layout-archetype="{html_lib.escape(init_layout)}" data-mobile-layout="{html_lib.escape(init_mob_layout)}" data-grad-preset="{html_lib.escape(init_grad)}" data-kinetic-preset="{html_lib.escape(init_kin)}" data-button-style="{html_lib.escape(cg.get('button_style','solid_bevel_glow'))}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -699,23 +702,50 @@ def render_unified_preview_html(
   .sym-style-architectural_box img {{ filter: url(#chromaTintText); }}
   .sym-style-dual_tone_emblem {{ border-radius: 12px; border: 1px solid color-mix(in oklch, var(--brand-accent) 55%, transparent); background: linear-gradient(135deg in oklch, var(--brand-primary) 0%, color-mix(in oklch, var(--brand-accent) 42%, var(--brand-primary)) 100%); color: var(--brand-on-primary); }}
 
-  /* 6 Kinetic 60fps GPU-Only Presets (Configurable Delay + Duration) */
-  @keyframes kReveal {{ 0% {{ opacity: 0; transform: translateY(14px) scale(0.92); }} 100% {{ opacity: 1; transform: none; }} }}
-  @keyframes kBreath {{ 0%, 100% {{ transform: scale(1); }} 50% {{ transform: scale(1.07); }} }}
-  @keyframes kStagger {{ 0%, 100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-6px); }} }}
-  @keyframes kFloat {{ 0%, 100% {{ transform: translateY(0) rotate(0deg); }} 50% {{ transform: translateY(-6px) rotate(3deg); }} }}
-  @keyframes kPulse {{ 0%, 100% {{ transform: scale(1); box-shadow: 0 0 0 0 color-mix(in oklch, var(--brand-primary) 42%, transparent); }} 50% {{ transform: scale(1.06); box-shadow: 0 0 0 10px transparent; }} }}
-  @keyframes kCounter {{ 0%, 100% {{ transform: translateX(0); }} 50% {{ transform: translateX(5px); }} }}
-  @keyframes kShimmer {{ 0%, 100% {{ opacity: 1; transform: scale(1); }} 50% {{ opacity: 0.72; transform: scale(1.05); }} }}
-  .landing-stage.is-playing .lp-hero-copy {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both; }}
-  .landing-stage.is-playing .lp-proof-card {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) calc(var(--kinetic-delay) + 140ms) both; }}
-  .kinetic-editorial_reveal.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kBreath calc(var(--kinetic-duration) * 2.2) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
-  .kinetic-staggered_precision.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kStagger calc(var(--kinetic-duration) * 2.0) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
-  .kinetic-orbital_float.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kFloat calc(var(--kinetic-duration) * 2.4) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
-  .kinetic-magnetic_pulse.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kPulse calc(var(--kinetic-duration) * 1.9) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
-  .kinetic-counter_assemble.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kCounter calc(var(--kinetic-duration) * 2.1) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
-  .kinetic-jewel_shimmer.is-playing .k-mark {{ animation: kReveal var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kShimmer calc(var(--kinetic-duration) * 2.1) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
-  body.no-loop .k-mark, body.no-loop .lp-hero-copy, body.no-loop .lp-proof-card {{ animation: none !important; opacity: 1 !important; transform: none !important; }}
+  /* 6 Distinct Kinetic 60fps GPU-Only Choreographies (Hero + Proof + Pillars + Mark) */
+  @keyframes kEditIn {{ 0% {{ opacity: 0; transform: translateY(30px); clip-path: inset(0 0 100% 0); }} 100% {{ opacity: 1; transform: none; clip-path: inset(0 0 0 0); }} }}
+  @keyframes kStagIn {{ 0% {{ opacity: 0; transform: translateX(-34px); }} 100% {{ opacity: 1; transform: none; }} }}
+  @keyframes kOrbIn {{ 0% {{ opacity: 0; transform: translateY(26px) rotate(-10deg) scale(0.92); }} 100% {{ opacity: 1; transform: none; }} }}
+  @keyframes kMagIn {{ 0% {{ opacity: 0; transform: scale(0.80); }} 65% {{ opacity: 1; transform: scale(1.05); }} 100% {{ opacity: 1; transform: scale(1); }} }}
+  @keyframes kSplitL {{ 0% {{ opacity: 0; transform: translateX(-38px); }} 100% {{ opacity: 1; transform: none; }} }}
+  @keyframes kSplitR {{ 0% {{ opacity: 0; transform: translateX(38px); }} 100% {{ opacity: 1; transform: none; }} }}
+  @keyframes kJewelIn {{ 0% {{ opacity: 0; transform: perspective(700px) rotateY(18deg) scale(0.90); }} 100% {{ opacity: 1; transform: none; }} }}
+  @keyframes kBreath {{ 0%, 100% {{ transform: scale(1); }} 50% {{ transform: scale(1.09); }} }}
+  @keyframes kStagger {{ 0%, 100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-8px); }} }}
+  @keyframes kFloat {{ 0%, 100% {{ transform: translateY(0) rotate(-3deg); }} 50% {{ transform: translateY(-10px) rotate(7deg); }} }}
+  @keyframes kPulse {{ 0%, 100% {{ transform: scale(1); box-shadow: 0 0 0 0 color-mix(in oklch, var(--brand-primary) 55%, transparent); }} 50% {{ transform: scale(1.08); box-shadow: 0 0 0 14px transparent; }} }}
+  @keyframes kCounter {{ 0%, 100% {{ transform: translateX(-6px) rotate(-4deg); }} 50% {{ transform: translateX(8px) rotate(4deg); }} }}
+  @keyframes kShimmer {{ 0%, 100% {{ opacity: 1; transform: scale(1); filter: brightness(1); }} 50% {{ opacity: 0.65; transform: scale(1.08); filter: brightness(1.32); }} }}
+
+  html[data-kinetic-preset="editorial_reveal"] .landing-stage.is-playing .lp-hero-copy {{ animation: kEditIn var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both; }}
+  html[data-kinetic-preset="editorial_reveal"] .landing-stage.is-playing .lp-proof-card {{ animation: kEditIn var(--kinetic-duration) var(--brand-ease-primary) calc(var(--kinetic-delay) + 180ms) both; }}
+  html[data-kinetic-preset="staggered_precision"] .landing-stage.is-playing .lp-hero-copy {{ animation: kStagIn var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both; }}
+  html[data-kinetic-preset="staggered_precision"] .landing-stage.is-playing .lp-proof-card {{ animation: kStagIn var(--kinetic-duration) var(--brand-ease-primary) calc(var(--kinetic-delay) + 160ms) both; }}
+  html[data-kinetic-preset="staggered_precision"] .landing-stage.is-playing .lp-pillars .brand-card {{ animation: kStagIn var(--kinetic-duration) var(--brand-ease-primary) calc(var(--kinetic-delay) + 300ms) both; }}
+  html[data-kinetic-preset="orbital_float"] .landing-stage.is-playing .lp-hero-copy {{ animation: kOrbIn var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both; }}
+  html[data-kinetic-preset="orbital_float"] .landing-stage.is-playing .lp-proof-card {{ animation: kOrbIn var(--kinetic-duration) var(--brand-ease-primary) calc(var(--kinetic-delay) + 180ms) both, kFloat calc(var(--kinetic-duration) * 3.0) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  html[data-kinetic-preset="magnetic_pulse"] .landing-stage.is-playing .lp-hero-copy,
+  html[data-kinetic-preset="magnetic_pulse"] .landing-stage.is-playing .lp-proof-card {{ animation: kMagIn var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both; }}
+  html[data-kinetic-preset="magnetic_pulse"] .landing-stage.is-playing .lp-hero .btn-primary {{ animation: kPulse calc(var(--kinetic-duration) * 2.0) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  html[data-kinetic-preset="counter_assemble"] .landing-stage.is-playing .lp-hero-copy {{ animation: kSplitL var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both; }}
+  html[data-kinetic-preset="counter_assemble"] .landing-stage.is-playing .lp-proof-card {{ animation: kSplitR var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both; }}
+  html[data-kinetic-preset="jewel_shimmer"] .landing-stage.is-playing .lp-hero-copy {{ animation: kJewelIn var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both; }}
+  html[data-kinetic-preset="jewel_shimmer"] .landing-stage.is-playing .lp-proof-card {{ animation: kJewelIn var(--kinetic-duration) var(--brand-ease-primary) calc(var(--kinetic-delay) + 160ms) both; }}
+
+  .kinetic-editorial_reveal.is-playing .k-mark {{ animation: kEditIn var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kBreath calc(var(--kinetic-duration) * 2.2) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  .kinetic-staggered_precision.is-playing .k-mark {{ animation: kStagIn var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kStagger calc(var(--kinetic-duration) * 1.8) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  .kinetic-orbital_float.is-playing .k-mark {{ animation: kOrbIn var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kFloat calc(var(--kinetic-duration) * 2.4) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  .kinetic-magnetic_pulse.is-playing .k-mark {{ animation: kMagIn var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kPulse calc(var(--kinetic-duration) * 1.9) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  .kinetic-counter_assemble.is-playing .k-mark {{ animation: kSplitL var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kCounter calc(var(--kinetic-duration) * 2.0) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  .kinetic-jewel_shimmer.is-playing .k-mark {{ animation: kJewelIn var(--kinetic-duration) var(--brand-ease-primary) var(--kinetic-delay) both, kShimmer calc(var(--kinetic-duration) * 2.1) ease-in-out calc(var(--kinetic-delay) + var(--kinetic-duration)) infinite; }}
+  body.no-loop .k-mark, body.no-loop .lp-hero-copy, body.no-loop .lp-proof-card, body.no-loop .lp-pillars .brand-card, body.no-loop .lp-hero .btn-primary {{ animation: none !important; opacity: 1 !important; transform: none !important; clip-path: none !important; }}
+
+  /* Fullscreen & Hide Controls Mode */
+  body.controls-hidden .studio-bar, body.controls-hidden .view-nav {{ display: none !important; }}
+  body.controls-hidden .view-panel {{ max-width: 100%; padding: 0; }}
+  body.controls-hidden .landing-stage {{ border-radius: 0; border: 0; }}
+  .floating-dock {{ display: none; position: fixed; right: 16px; bottom: 16px; z-index: 80; gap: 6px; padding: 6px 8px; border-radius: 999px; background: color-mix(in oklch, var(--brand-surface) 92%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--brand-border); box-shadow: var(--brand-shadow-card); }}
+  body.controls-hidden .floating-dock {{ display: flex; }}
 
   /* 6 Independent Landing Layout Archetypes */
   .lp-hero {{ padding: var(--brand-space-section) 0; }}
@@ -853,6 +883,8 @@ def render_unified_preview_html(
         <button id="themeToggleBtn" class="ctrl" type="button">Modo: DARK</button>
         <button id="viewportToggleBtn" class="ctrl" type="button">Vista: 1440px</button>
         <button id="achromBtn" class="ctrl" type="button">C=0</button>
+        <button id="hideControlsBtn" class="ctrl" type="button" title="Ocultar barra de controles (tecla H)">Ocultar Controles</button>
+        <button id="fullscreenBtn" class="ctrl" type="button" title="Pantalla completa">Pantalla Completa</button>
         <button id="exportJsonBtn" class="ctrl active" type="button">Exportar JSON</button>
       </div>
     </div>
@@ -979,6 +1011,12 @@ def render_unified_preview_html(
   </div>
   <div class="grid-cards">{kinetic_cards_html}</div>
 </section>
+
+<div class="floating-dock" id="floatingStudioDock">
+  <button type="button" class="ctrl active" id="showControlsBtn">Mostrar Controles (H)</button>
+  <button type="button" class="ctrl" id="floatReplayBtn">↻ Animar</button>
+  <button type="button" class="ctrl" id="floatFsBtn">Pantalla Completa</button>
+</div>
 
 <div class="modal-backdrop" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
   <div class="brand-card modal-card">
@@ -1116,6 +1154,7 @@ function applyStudioState(syncLayoutFromDna) {{
   document.documentElement.setAttribute('data-layout-archetype', STATE.layoutArchetype || 'asymmetric_editorial_7_5');
   document.documentElement.setAttribute('data-mobile-layout', STATE.mobileLayout || 'compact_above_fold');
   document.documentElement.setAttribute('data-grad-preset', STATE.gradPreset || 'aurora_mesh');
+  document.documentElement.setAttribute('data-kinetic-preset', STATE.kineticPreset || 'editorial_reveal');
   document.documentElement.setAttribute('data-button-style', cg.button_style || 'solid_bevel_glow');
   document.documentElement.style.setProperty('--brand-radius-card', cg.radius_card || '16px');
   document.documentElement.style.setProperty('--brand-radius-control', cg.radius_control || '10px');
@@ -1217,23 +1256,66 @@ document.addEventListener('DOMContentLoaded', () => {{
   document.getElementById('ecoSelect')?.addEventListener('change', e => {{ STATE.ecoId = e.target.value; applyStudioState(false); }});
   document.getElementById('fontEcoSelect')?.addEventListener('change', e => {{ STATE.fontEcoId = e.target.value; applyStudioState(false); }});
   document.getElementById('dnaSelect')?.addEventListener('change', e => {{ STATE.dnaId = e.target.value; applyStudioState(true); }});
-  document.getElementById('layoutSelect')?.addEventListener('change', e => {{ STATE.layoutArchetype = e.target.value; applyStudioState(false); }});
-  document.getElementById('mobileLayoutSelect')?.addEventListener('change', e => {{ STATE.mobileLayout = e.target.value; applyStudioState(false); }});
+  const setViewportMobile = isMob => {{
+    document.getElementById('landingStage')?.classList.toggle('is-mobile', isMob);
+    const b = document.getElementById('viewportToggleBtn');
+    if (b) b.textContent = isMob ? 'Vista: 390px' : 'Vista: 1440px';
+  }};
+  const setControlsHidden = hide => {{
+    document.body.classList.toggle('controls-hidden', hide);
+    const b = document.getElementById('hideControlsBtn');
+    if (b) b.textContent = hide ? 'Mostrar Controles' : 'Ocultar Controles';
+  }};
+  const toggleFullscreen = () => {{
+    if (!document.fullscreenElement) {{
+      document.documentElement.requestFullscreen?.().catch(() => {{}});
+    }} else {{
+      document.exitFullscreen?.().catch(() => {{}});
+    }}
+  }};
+  document.getElementById('hideControlsBtn')?.addEventListener('click', () => setControlsHidden(!document.body.classList.contains('controls-hidden')));
+  document.getElementById('showControlsBtn')?.addEventListener('click', () => setControlsHidden(false));
+  document.getElementById('floatReplayBtn')?.addEventListener('click', replayKineticAnimations);
+  document.getElementById('fullscreenBtn')?.addEventListener('click', toggleFullscreen);
+  document.getElementById('floatFsBtn')?.addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', () => {{
+    const isFs = Boolean(document.fullscreenElement);
+    setControlsHidden(isFs);
+    const lbl = isFs ? 'Salir Pantalla Completa' : 'Pantalla Completa';
+    const b1 = document.getElementById('fullscreenBtn'); if (b1) b1.textContent = lbl;
+    const b2 = document.getElementById('floatFsBtn'); if (b2) b2.textContent = lbl;
+  }});
+  document.addEventListener('keydown', e => {{
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName || '')) return;
+    if (e.key === 'h' || e.key === 'H') setControlsHidden(!document.body.classList.contains('controls-hidden'));
+    if (e.key === 'Escape' && document.body.classList.contains('controls-hidden') && !document.fullscreenElement) setControlsHidden(false);
+  }});
+  document.querySelectorAll('.replay-one-kin-btn').forEach(b => b.addEventListener('click', () => {{
+    const box = b.closest('.kin-card')?.querySelector('.kin-box');
+    if (!box) return;
+    box.classList.remove('is-playing');
+    void box.offsetWidth;
+    box.classList.add('is-playing');
+  }}));
+
+  document.getElementById('layoutSelect')?.addEventListener('change', e => {{ STATE.layoutArchetype = e.target.value; applyStudioState(false); setViewportMobile(false); }});
+  document.getElementById('mobileLayoutSelect')?.addEventListener('change', e => {{ STATE.mobileLayout = e.target.value; applyStudioState(false); setViewportMobile(true); }});
   document.getElementById('gradientSelect')?.addEventListener('change', e => {{ STATE.gradPreset = e.target.value; applyStudioState(false); }});
   document.getElementById('bgMotionToggleBtn')?.addEventListener('click', () => {{
     STATE.bgAnimated = !document.body.classList.toggle('bg-static');
     const b = document.getElementById('bgMotionToggleBtn');
     if (b) {{ b.textContent = STATE.bgAnimated ? 'Fondo Vivo: ON' : 'Fondo Vivo: OFF'; b.classList.toggle('active', STATE.bgAnimated); }}
   }});
-  const bindRange = (id, lblId, key) => document.getElementById(id)?.addEventListener('input', e => {{
+  const bindRange = (id, lblId, key, autoMob) => document.getElementById(id)?.addEventListener('input', e => {{
     STATE[key] = parseInt(e.target.value || '16', 10);
     const l = document.getElementById(lblId); if (l) l.textContent = `${{STATE[key]}}px`;
     applyStudioState(false);
+    if (autoMob) setViewportMobile(true);
   }});
-  bindRange('mobilePadYInput', 'mobilePadYVal', 'mobilePadY');
-  bindRange('mobilePadXInput', 'mobilePadXVal', 'mobilePadX');
-  bindRange('logoSizeInput', 'logoSizeVal', 'logoSizePx');
-  bindRange('iconSizeInput', 'iconSizeVal', 'iconSizePx');
+  bindRange('mobilePadYInput', 'mobilePadYVal', 'mobilePadY', true);
+  bindRange('mobilePadXInput', 'mobilePadXVal', 'mobilePadX', true);
+  bindRange('logoSizeInput', 'logoSizeVal', 'logoSizePx', false);
+  bindRange('iconSizeInput', 'iconSizeVal', 'iconSizePx', false);
   document.getElementById('symbolSelect')?.addEventListener('change', e => {{ STATE.symbolStyle = e.target.value; applyStudioState(false); }});
   document.getElementById('kineticSelect')?.addEventListener('change', e => {{ STATE.kineticPreset = e.target.value; applyStudioState(false); replayKineticAnimations(); }});
   document.getElementById('replayKineticBtn')?.addEventListener('click', replayKineticAnimations);
@@ -1338,9 +1420,10 @@ document.addEventListener('DOMContentLoaded', () => {{
   }});
   document.getElementById('downloadJsonBtn')?.addEventListener('click', () => {{
     const txt = document.getElementById('exportJsonPre')?.textContent || '';
+    const slug = String(STUDIO.verticalSlug || STUDIO.brand || 'brand').toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'brand';
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([txt], {{ type: 'application/json' }}));
-    a.download = 'brand_selection.json';
+    a.download = `brand_selection_${{slug}}.json`;
     a.click();
   }});
 
@@ -1433,6 +1516,18 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('iconSizeInput').dispatchEvent(new Event('input'));
     document.getElementById('symbolSelect').value = 'squircle_badge';
     document.getElementById('symbolSelect').dispatchEvent(new Event('change'));
+    document.getElementById('kineticSelect').value = 'editorial_reveal';
+    document.getElementById('kineticSelect').dispatchEvent(new Event('change'));
+    out.animEdit = getComputedStyle(document.querySelector('.lp-hero-copy')).animationName;
+    document.getElementById('kineticSelect').value = 'orbital_float';
+    document.getElementById('kineticSelect').dispatchEvent(new Event('change'));
+    out.animOrbital = getComputedStyle(document.querySelector('.lp-hero-copy')).animationName;
+    document.getElementById('kineticSelect').value = 'magnetic_pulse';
+    document.getElementById('kineticSelect').dispatchEvent(new Event('change'));
+    out.animMag = getComputedStyle(document.querySelector('.lp-hero-copy')).animationName;
+    document.getElementById('hideControlsBtn').click();
+    out.controlsHidden = document.body.classList.contains('controls-hidden');
+    document.getElementById('showControlsBtn').click();
     document.getElementById('kineticSelect').value = 'orbital_float';
     document.getElementById('kineticSelect').dispatchEvent(new Event('change'));
     document.getElementById('kineticDelayInput').value = '700';
@@ -1464,6 +1559,8 @@ window.addEventListener('DOMContentLoaded', () => {
             dom = subprocess.check_output([chrome_bin, "--headless=new", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=2000", "--dump-dom", f"file://{f_e2e}"], text=True, timeout=30)
             e2e = json.loads(html_lib.unescape(re.search(r'<pre id="__E2E__">(.*?)</pre>', dom, re.S).group(1)))
             assert e2e["errs"] == [], f"JS errors: {e2e['errs']}"
+            assert e2e["animEdit"] != e2e["animOrbital"] and e2e["animOrbital"] != e2e["animMag"], f"Kinetic presets must produce distinct animations: {e2e}"
+            assert e2e["controlsHidden"] is True
             assert e2e["theme"] == "dark"
             assert e2e["layout"] == "bento_modular_3x2"
             assert e2e["exported"]["chroma"]["ecosystem_id"] == "eco_2"
@@ -1499,7 +1596,7 @@ def main() -> int:
     parser.add_argument("--brief", type=Path, default=None)
     parser.add_argument("--brand", default="")
     parser.add_argument("--title", default="")
-    parser.add_argument("--output", "-o", type=Path, default=Path("./preview.html"))
+    parser.add_argument("--output", "-o", type=Path, default=None)
     parser.add_argument("--test", action="store_true")
     args = parser.parse_args()
 
@@ -1524,7 +1621,12 @@ def main() -> int:
     if cm and args.brand and not cm.get("brand"):
         cm["brand"] = args.brand
 
-    out_p = args.output.resolve()
+    if args.output:
+        out_p = args.output.resolve()
+    else:
+        raw_slug = (vd or {}).get("vertical_slug") or (cm or {}).get("vertical_slug") or args.brand or (cm or {}).get("brand") or (fm or {}).get("brand") or "brand"
+        safe_slug = re.sub(r"[^a-z0-9_-]+", "_", str(raw_slug).lower()).strip("_") or "brand"
+        out_p = Path(f"./preview_{safe_slug}.html").resolve()
     out_p.parent.mkdir(parents=True, exist_ok=True)
     prev_dir = args.envato_manifest.resolve().parent if (args.envato_manifest and args.envato_manifest.is_file()) else None
     html_out = render_unified_preview_html(

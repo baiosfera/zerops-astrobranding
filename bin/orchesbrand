@@ -22,7 +22,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-ENGINE_VERSION = "6.0"
+ENGINE_VERSION = "6.1"
+
+
+def preview_filename(brand: str, vertical: Optional[str] = None) -> str:
+    raw = str(vertical or brand or "brand").strip().lower()
+    slug = re.sub(r"[^a-z0-9_-]+", "_", raw).strip("_") or "brand"
+    return f"preview_{slug}.html"
 
 
 SCRIPTS_CANDIDATES = [
@@ -520,14 +526,15 @@ def run_pipeline(
         results["generated"].extend([bb.name, css.name])
 
     if run_all or any(p in phases for p in ("chroma", "fontgen", "previews")):
-        for stale in (target_dir / "chroma_preview.html", target_dir / "previews" / "fontgen_preview.html", target_dir / "previews" / "preview_gallery.html"):
+        prev_name = preview_filename(brand, vertical)
+        for stale in (target_dir / "preview.html", target_dir / "chroma_preview.html", target_dir / "previews" / "fontgen_preview.html", target_dir / "previews" / "preview_gallery.html"):
             stale.unlink(missing_ok=True)
         title_label = (vertical.replace("-", " ").title() if vertical else brand.upper())
         bp_cmd = [
             sys.executable, "-B", str(resolve_script("brand_preview.py")),
             "--brand", brand,
             "--title", f"Brand Studio PB19 — {title_label} ({brand.upper()})",
-            "--output", str(target_dir / "preview.html"),
+            "--output", str(target_dir / prev_name),
         ]
         if (target_dir / "chroma_manifest.json").is_file():
             bp_cmd.extend(["--chroma", str(target_dir / "chroma_manifest.json")])
@@ -544,7 +551,7 @@ def run_pipeline(
         if brief_path and brief_path.is_file():
             bp_cmd.extend(["--brief", str(brief_path)])
         subprocess.run(bp_cmd, check=True)
-        results["generated"].append("preview.html")
+        results["generated"].append(prev_name)
 
     return results
 
@@ -694,14 +701,15 @@ def apply_selection(
     if selection_path.resolve() != canonical_sel.resolve():
         canonical_sel.write_text(json.dumps(selection, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    for stale in (target_dir / "chroma_preview.html", target_dir / "previews" / "fontgen_preview.html", target_dir / "previews" / "preview_gallery.html"):
+    prev_name = preview_filename(resolved_brand, resolved_vertical)
+    for stale in (target_dir / "preview.html", target_dir / "chroma_preview.html", target_dir / "previews" / "fontgen_preview.html", target_dir / "previews" / "preview_gallery.html"):
         stale.unlink(missing_ok=True)
     title_label = (resolved_vertical.replace("-", " ").title() if resolved_vertical else resolved_brand)
     bp_cmd = [
         sys.executable, "-B", str(resolve_script("brand_preview.py")),
         "--brand", resolved_brand,
         "--title", f"Brand Studio PB19 — {title_label} ({resolved_brand})",
-        "--output", str(target_dir / "preview.html"),
+        "--output", str(target_dir / prev_name),
     ]
     if chroma_manifest_p.is_file():
         bp_cmd.extend(["--chroma", str(chroma_manifest_p)])
@@ -719,7 +727,7 @@ def apply_selection(
         bp_cmd.extend(["--brief", str(brief_path)])
     subprocess.run(bp_cmd, check=True)
 
-    generated = ["chroma_manifest.json", "font_manifest.json", bb_path.name, css_path.name, "brand_selection.json", "preview.html"]
+    generated = ["chroma_manifest.json", "font_manifest.json", bb_path.name, css_path.name, "brand_selection.json", prev_name]
     astro_synced: List[str] = []
     if astro_repo is not None:
         astro_styles = astro_repo / "src" / "styles"
@@ -780,8 +788,8 @@ def audit_target(target_dir: Path, phases: List[str]) -> Tuple[bool, List[str]]:
     if "all" in phases or "brandbook" in phases:
         checks.extend(["brandbook.json", "brandbook-theme.css"])
     if "all" in phases or any(p in phases for p in ("chroma", "fontgen", "previews")):
-        if not (target_dir / "preview.html").is_file():
-            errors.append(f"Missing unified preview.html: {target_dir / 'preview.html'}")
+        if not list(target_dir.glob("preview_*.html")):
+            errors.append(f"Missing unified preview_<name>.html in {target_dir}")
         for legacy in (target_dir / "chroma_preview.html", target_dir / "previews" / "fontgen_preview.html"):
             if legacy.exists():
                 errors.append(f"Legacy split preview must not exist: {legacy}")
@@ -884,8 +892,8 @@ def run_unit_tests() -> int:
         assert "dtcg_tokens" in bb_noor["design_system"]
         assert "astro_web_ready" in bb_noor["design_system"]["typography"]
         assert "design_dna" in bb_b2b["design_system"]
-        assert (ws_b2b / "preview.html").is_file() and not (ws_b2b / "chroma_preview.html").exists()
-        assert (ws_noor / "preview.html").is_file() and not (ws_noor / "previews" / "fontgen_preview.html").exists()
+        assert (ws_b2b / "preview_alpha-b2b.html").is_file() and not (ws_b2b / "chroma_preview.html").exists()
+        assert (ws_noor / "preview_vivid-client.html").is_file() and not (ws_noor / "previews" / "fontgen_preview.html").exists()
 
         # Test --apply-selection + --astro-repo (non-destructive CSS/JSON sync)
         fake_astro = tp / "fake-astro-web"
@@ -936,7 +944,7 @@ def run_unit_tests() -> int:
         assert '--brand-gradient-preset: "prism_ribbon";' in astro_css_txt
         assert (fake_astro / "brand_selection.json").is_file()
         assert index_astro.read_text(encoding="utf-8") == original_astro_bytes
-        assert (ws_b2b / "preview.html").is_file() and not (ws_b2b / "chroma_preview.html").exists()
+        assert (ws_b2b / "preview_alpha-b2b.html").is_file() and not (ws_b2b / "chroma_preview.html").exists()
     assert not Path("/mnt/localstorage/TESTCORP").exists()
     print(f"✅ ORCHESBRAND v{ENGINE_VERSION} UNIT TESTS PASSED (Unified preview.html, 8D Oráculo DNA, sibling-disjoint fonts, PB19 DTCG + CLS=0 CSS)")
     return 0

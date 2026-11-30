@@ -38,7 +38,7 @@ from oraculo_morphology import (  # noqa: E402
 )
 
 
-ENGINE_VERSION = "9.0"
+ENGINE_VERSION = "9.1"
 
 
 def _extract_uuid(url: str) -> str:
@@ -686,6 +686,7 @@ class FontgenEngine:
         if vfile:
             params["sources_used"].append(f"{'vertical' if vfile == self.vertical_json_path else 'brand_brief'}:{vfile.name}")
             raw_txt = vfile.read_text(encoding="utf-8", errors="replace")
+            params["vertical_copy_hash"] = hashlib.sha256(raw_txt.encode("utf-8")).hexdigest()[:12]
             if vfile.suffix.lower() == ".json":
                 vdata = json.loads(raw_txt)
                 params["vertical_slug"] = str(vdata.get("vertical_slug") or vfile.stem).lower()
@@ -841,6 +842,7 @@ class FontgenEngine:
             str(dom_el),
             str(params.get("vertical_slug") or ""),
             str(params.get("vertical_display_name") or ""),
+            str(params.get("vertical_copy_hash") or ""),
         ])
         chart_fp = int(hashlib.sha256(chart_fp_str.encode("utf-8")).hexdigest()[:8], 16)
         eff_seed = self.seed + (chart_fp % 37)
@@ -917,15 +919,16 @@ class FontgenEngine:
                     seen_f.add(fl)
                     sc = self._score_candidate(c["title"], c["is_new"], c["has_svg"], c["sort_label"], raw_blob["term"])
                     scored.append((sc, {**c, "family": fam}))
-                scored.sort(key=lambda x: (-x[0], x[1]["family"]))
+                scored.sort(key=lambda x: (-int(bool(x[1].get("has_svg"))), -x[0], x[1]["family"]))
                 if scored:
-                    st = raw_blob["s_off"] % max(1, min(len(scored), 6))
-                    best_sc, best = (scored[st:] + scored[:st])[0]
+                    svg_pool = [item for item in scored if item[1].get("has_svg")] or scored
+                    st = raw_blob["s_off"] % max(1, min(len(svg_pool), 6))
+                    best_sc, best = (svg_pool[st:] + svg_pool[:st])[0]
                     self.used_families.add(best["family"].lower())
                     self.used_uuids.add(best["uuid"])
                     shortlist = [
                         {"family": v["family"], "item_uuid": v["uuid"], "url": f"https://app.envato.com/fonts/{v['uuid']}", "elements_url": v["item_url"], "sort_source": v["sort_label"], "score": sc_i}
-                        for sc_i, v in (scored[st:] + scored[:st])[1:4]
+                        for sc_i, v in (svg_pool[st:] + svg_pool[:st])[1:4]
                     ]
                     return {
                         "family": best["family"], "source": "envato", "item_uuid": best["uuid"],
