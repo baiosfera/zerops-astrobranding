@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-ENGINE_VERSION = "5.2"
+ENGINE_VERSION = "6.0"
 
 
 SCRIPTS_CANDIDATES = [
@@ -345,7 +345,18 @@ def merge_brandbook_non_destructive(
         sel_kin = sel_kin_obj.get("preset", "staggered_precision")
         sel_delay = int(sel_kin_obj.get("delay_ms", 450))
         sel_dur = int(sel_kin_obj.get("duration_ms", 1400))
-        sel_layout = (locked_selection.get("layout") or {}).get("archetype") or (locked_selection.get("morphology") or {}).get("layout_archetype") or "asymmetric_editorial_7_5"
+        lay_obj = locked_selection.get("layout") or {}
+        sel_layout = lay_obj.get("desktop_archetype") or lay_obj.get("archetype") or (locked_selection.get("morphology") or {}).get("layout_archetype") or "asymmetric_editorial_7_5"
+        sel_mob_layout = lay_obj.get("mobile_archetype") or "compact_above_fold"
+        mob_obj = locked_selection.get("mobile") or {}
+        sel_mob_py = int(mob_obj.get("pad_y_px", 22))
+        sel_mob_px = int(mob_obj.get("pad_x_px", 16))
+        scl_obj = locked_selection.get("branding_scale") or {}
+        sel_logo_sz = int(scl_obj.get("logo_size_px", 22))
+        sel_icon_sz = int(scl_obj.get("icon_size_px", 42))
+        grad_obj = locked_selection.get("gradient") or {}
+        sel_grad = grad_obj.get("preset", "aurora_mesh")
+        sel_grad_anim = "1" if grad_obj.get("animated", True) else "0"
         css_lines.extend([
             "",
             "  /* Locked brand_selection.json runtime variables */",
@@ -353,6 +364,14 @@ def merge_brandbook_non_destructive(
             f"  --brand-mode-default: {sel_mode};",
             f'  --brand-logo-source: "{sel_logo_src}";',
             f'  --brand-layout-archetype: "{sel_layout}";',
+            f'  --brand-layout-desktop: "{sel_layout}";',
+            f'  --brand-layout-mobile: "{sel_mob_layout}";',
+            f"  --brand-mobile-pad-y: {sel_mob_py}px;",
+            f"  --brand-mobile-pad-x: {sel_mob_px}px;",
+            f"  --brand-logo-size: {sel_logo_sz}px;",
+            f"  --brand-icon-size: {sel_icon_sz}px;",
+            f'  --brand-gradient-preset: "{sel_grad}";',
+            f"  --brand-gradient-animated: {sel_grad_anim};",
             f'  --brand-symbol-style: "{sel_sym}";',
             f'  --brand-kinetic-preset: "{sel_kin}";',
             f"  --brand-kinetic-delay: {sel_delay}ms;",
@@ -522,6 +541,8 @@ def run_pipeline(
             bp_cmd.extend(["--brandbook", str(target_dir / "brandbook.json")])
         if vertical_json_path and vertical_json_path.is_file():
             bp_cmd.extend(["--vertical-json", str(vertical_json_path)])
+        if brief_path and brief_path.is_file():
+            bp_cmd.extend(["--brief", str(brief_path)])
         subprocess.run(bp_cmd, check=True)
         results["generated"].append("preview.html")
 
@@ -694,6 +715,8 @@ def apply_selection(
         bp_cmd.extend(["--brandbook", str(bb_path)])
     if vertical_json_path and vertical_json_path.is_file():
         bp_cmd.extend(["--vertical-json", str(vertical_json_path)])
+    if brief_path and brief_path.is_file():
+        bp_cmd.extend(["--brief", str(brief_path)])
     subprocess.run(bp_cmd, check=True)
 
     generated = ["chroma_manifest.json", "font_manifest.json", bb_path.name, css_path.name, "brand_selection.json", "preview.html"]
@@ -876,14 +899,17 @@ def run_unit_tests() -> int:
         chosen_eco = eco_ids[1] if len(eco_ids) > 1 else eco_ids[0]
         sel_file = tp / "locked_brand_selection.json"
         sel_file.write_text(json.dumps({
-            "$schema": "orchesbrand-selection/v1",
+            "$schema": "orchesbrand-selection/v2",
             "brand": "ORACULO_OWNER",
             "vertical_slug": "alpha-b2b",
             "chroma": {"ecosystem_id": chosen_eco, "mode": "dark"},
             "typography": {"ecosystem_id": "eco-3", "logo_source": "display_web", "logo_text": "OWNER STUDIO", "monogram_initials": "OS"},
             "required_fontsource_packages": ["@fontsource-variable/spectral", "@fontsource-variable/golos-text"],
-            "morphology": {"dna_variant_id": "dna_4_neo_pill_kinetic", "layout_archetype": "bento_modular_3x2"},
-            "layout": {"archetype": "bento_modular_3x2"},
+            "morphology": {"dna_variant_id": "dna_4_house8_authority", "layout_archetype": "bento_modular_3x2"},
+            "layout": {"archetype": "bento_modular_3x2", "desktop_archetype": "bento_modular_3x2", "mobile_archetype": "proof_first_top"},
+            "mobile": {"pad_y_px": 18, "pad_x_px": 14},
+            "branding_scale": {"logo_size_px": 26, "icon_size_px": 48},
+            "gradient": {"preset": "prism_ribbon", "animated": True},
             "symbol": {"style": "squircle_badge", "initials": "OS"},
             "kinetic": {"preset": "orbital_float", "loop": True, "delay_ms": 600, "duration_ms": 1600},
         }, indent=2), encoding="utf-8")
@@ -904,7 +930,10 @@ def run_unit_tests() -> int:
         assert '--brand-kinetic-preset: "orbital_float";' in astro_css_txt
         assert '--brand-kinetic-delay: 600ms;' in astro_css_txt
         assert '--brand-kinetic-duration: 1600ms;' in astro_css_txt
-        assert '--brand-layout-archetype: "bento_modular_3x2";' in astro_css_txt
+        assert '--brand-layout-mobile: "proof_first_top";' in astro_css_txt
+        assert '--brand-mobile-pad-y: 18px;' in astro_css_txt
+        assert '--brand-logo-size: 26px;' in astro_css_txt
+        assert '--brand-gradient-preset: "prism_ribbon";' in astro_css_txt
         assert (fake_astro / "brand_selection.json").is_file()
         assert index_astro.read_text(encoding="utf-8") == original_astro_bytes
         assert (ws_b2b / "preview.html").is_file() and not (ws_b2b / "chroma_preview.html").exists()

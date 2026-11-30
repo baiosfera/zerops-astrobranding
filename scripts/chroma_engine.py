@@ -44,7 +44,7 @@ from oraculo_morphology import (  # noqa: E402
 )
 
 
-ENGINE_VERSION = "9.2"
+ENGINE_VERSION = "10.0"
 
 
 BANNED_SLOP_HEXES = {
@@ -737,6 +737,12 @@ def parse_oraculo_brief_signals(txt: str) -> Dict[str, Any]:
     m_lon = re.search(r"Longitud\s+solar[^\d]{0,30}(\d+(?:\.\d+)?)", txt, re.IGNORECASE)
     if m_lon:
         out["sun_lon"] = float(m_lon.group(1))
+    m_bh = re.search(r"hue\s+primario\s+normalizado\s*:\s*(\d+(?:\.\d+)?)\s*°?", txt, re.IGNORECASE)
+    if m_bh:
+        out["brief_primary_hue"] = float(m_bh.group(1)) % 360.0
+    m_ven = re.search(rf"Venus\s+en\s+({sign_alts})\b", txt, re.IGNORECASE)
+    if m_ven and _norm_sign(m_ven.group(1)):
+        out["venus_sign"] = _norm_sign(m_ven.group(1))
     m_ys = re.search(r"Yong\s*Shen\**\s*:?\**\s*([A-Za-záéíóúÁÉÍÓÚ]+)", txt, re.IGNORECASE)
     if m_ys and _norm_element(m_ys.group(1)):
         out["yong_shen"] = _norm_element(m_ys.group(1))
@@ -766,28 +772,65 @@ def extract_inputs(
         "vertical_archetype": "editorial_brand",
         "vertical_slug": vertical_slug or "",
         "vertical_display_name": "",
+        "vertical_copy_hash": 0,
         "has_oraculo": False,
         "sun_lon": 0.0,
+        "brief_primary_hue": None,
+        "venus_lon": None,
+        "mc_lon": None,
+        "asc_lon": None,
+        "moon_lon": None,
         "sun_sign": "",
         "mc_sign": "",
+        "venus_sign": "",
+        "asc_sign": "",
+        "moon_sign": "",
         "dominant_element": "",
         "yong_shen": "",
         "nakshatra": "",
         "bazi_day_master": "",
+        "shadbala_dominant": "",
+        "hd_type": "",
+        "life_path": None,
+        "tcm_temp": 0.0,
     }
     if shards_path and shards_path.is_file():
         sig["sources"].append(f"shards:{shards_path.name}")
         sd = json.loads(shards_path.read_text(encoding="utf-8"))
         s1 = sd.get("shard_01", {}).get("data", {})
+        s2 = sd.get("shard_02", {}).get("data", {})
         s3 = sd.get("shard_03", {}).get("data", {})
         s4 = sd.get("shard_04", {}).get("data", {})
-        sig["sun_lon"] = float(s1.get("planets", {}).get("Sun", {}).get("longitude") or s1.get("tripod_of_iron", {}).get("sun", {}).get("longitude") or 0.0)
-        sig["sun_sign"] = _norm_sign(s1.get("tripod_of_iron", {}).get("sun", {}).get("sign") or "") or str(s1.get("tripod_of_iron", {}).get("sun", {}).get("sign") or "")
-        sig["mc_sign"] = _norm_sign(s1.get("tripod_of_iron", {}).get("midheaven_house_10", {}).get("sign") or "") or str(s1.get("tripod_of_iron", {}).get("midheaven_house_10", {}).get("sign") or "")
+        s5 = sd.get("shard_05", {}).get("data", {})
+        s7 = sd.get("shard_07", {}).get("data", {})
+        s8 = sd.get("shard_08", {}).get("data", {})
+        s10 = sd.get("shard_10", {}).get("data", {})
+        pl = s1.get("planets", {}) if isinstance(s1.get("planets"), dict) else {}
+        tr = s1.get("tripod_of_iron", {}) if isinstance(s1.get("tripod_of_iron"), dict) else {}
+        sig["sun_lon"] = float((pl.get("Sun") or {}).get("longitude") or (tr.get("sun") or {}).get("longitude") or 0.0)
+        v_lon = (pl.get("Venus") or {}).get("longitude")
+        sig["venus_lon"] = float(v_lon) if v_lon is not None else None
+        mc_lon = (tr.get("midheaven_house_10") or {}).get("longitude") or (s2.get("fagan_bradley", {}).get("midheaven") or {}).get("longitude")
+        sig["mc_lon"] = float(mc_lon) if mc_lon is not None else None
+        asc_lon = (tr.get("ascendant") or {}).get("longitude")
+        sig["asc_lon"] = float(asc_lon) if asc_lon is not None else None
+        m_lon = (pl.get("Moon") or {}).get("longitude")
+        sig["moon_lon"] = float(m_lon) if m_lon is not None else None
+        sig["sun_sign"] = _norm_sign((tr.get("sun") or {}).get("sign") or "") or str((tr.get("sun") or {}).get("sign") or "")
+        sig["mc_sign"] = _norm_sign((tr.get("midheaven_house_10") or {}).get("sign") or "") or str((tr.get("midheaven_house_10") or {}).get("sign") or "")
+        sig["venus_sign"] = _norm_sign((pl.get("Venus") or {}).get("sign") or "")
+        sig["asc_sign"] = _norm_sign((tr.get("ascendant") or {}).get("sign") or "")
+        sig["moon_sign"] = _norm_sign((pl.get("Moon") or {}).get("sign") or "")
         sig["dominant_element"] = _norm_element(s1.get("arroyo_elements", {}).get("dominant_element") or "")
-        sig["nakshatra"] = str(s3.get("nakshatra", {}).get("name") or "").split()[0]
-        sig["bazi_day_master"] = str(s4.get("day_master", {}).get("name") or "").split()[0].title()
+        sig["nakshatra"] = (str(s3.get("nakshatra", {}).get("name") or "").split() or [""])[0]
+        sig["shadbala_dominant"] = (str((s3.get("shadbala") or {}).get("dominant_planet") or "").split() or [""])[0].title()
+        sig["bazi_day_master"] = (str(s4.get("day_master", {}).get("name") or "").split() or [""])[0].title()
         sig["yong_shen"] = _norm_element(s4.get("yong_shen", {}).get("element") or "")
+        sig["hd_type"] = str(s5.get("type") or "").strip()
+        lp = (s7.get("western_pythagorean") or {}).get("life_path")
+        sig["life_path"] = int(lp) if isinstance(lp, (int, float)) else None
+        tcm_t = (s8.get("tcm_constitution") or s10.get("tcm") or {}).get("temperature_score")
+        sig["tcm_temp"] = float(tcm_t) if isinstance(tcm_t, (int, float)) else 0.0
         sig["has_oraculo"] = True
 
     if brief_path and brief_path.is_file():
@@ -810,8 +853,10 @@ def extract_inputs(
             sig["vertical_display_name"] = str(vdata.get("display_name") or vdata.get("name") or "")
             sig["vertical_slug"] = str(vdata.get("vertical_slug") or vertical_slug or vfile.stem)
             blob = _extract_vertical_identity_blob(vdata)
+            sig["vertical_copy_hash"] = int(hashlib.sha256(blob.encode("utf-8")).hexdigest()[:8], 16)
             sig["vertical_archetype"] = str(vdata.get("vertical_archetype") or "") or classify_vertical_archetype(blob, sig["vertical_slug"])
         else:
+            sig["vertical_copy_hash"] = int(hashlib.sha256(raw_txt.encode("utf-8")).hexdigest()[:8], 16)
             sig["vertical_archetype"] = classify_vertical_archetype(raw_txt, sig["vertical_slug"])
     elif vertical_slug:
         sig["vertical_archetype"] = classify_vertical_archetype("", vertical_slug)
@@ -885,86 +930,117 @@ def _synthesize_fallback_ecosystems(
         ], source_label="seed_hex_pb19")
         return ecos
 
-    # Full 360° OKLCH spectrum synthesis (5 distinct worlds, zero hue-range censorship)
+    # Continuous 360° OKLCH metaphysical synthesis (zero static 6-bucket templates)
     if sig.get("has_oraculo"):
-        oraculo_bases = {
-            "Water": (198.0, 0.38, 0.49, 0.118, "Petróleo Abisal"),
-            "Fire":  (34.0,  0.42, 0.54, 0.155, "Terracota & Cobre"),
-            "Wood":  (118.0, 0.37, 0.48, 0.115, "Oliva Bronce"),
-            "Earth": (72.0,  0.43, 0.56, 0.135, "Ámbar Bruñido"),
-            "Metal": (322.0, 0.36, 0.48, 0.125, "Berenjena Imperial"),
-            "Air":   (256.0, 0.38, 0.50, 0.145, "Índigo Nocturno"),
+        _HUE_SECTORS = [
+            (0.0,   "Carmesí Forjado"),     (15.0,  "Rubí Mineral"),       (30.0,  "Terracota Solar"),
+            (45.0,  "Cobre Bruñido"),       (60.0,  "Ámbar Resina"),       (75.0,  "Oro Viejo"),
+            (90.0,  "Latón Botánico"),      (105.0, "Oliva Esculpida"),    (120.0, "Musgo Imperial"),
+            (135.0, "Salvia Profunda"),     (150.0, "Jade Arquitectónico"),(165.0, "Esmeralda Nocturna"),
+            (180.0, "Malaquita Marina"),    (195.0, "Turquesa Abisal"),    (210.0, "Zafiro Mineral"),
+            (225.0, "Cobalto Nocturno"),    (240.0, "Lapislázuli Real"),   (255.0, "Índigo Astral"),
+            (270.0, "Amatista Profunda"),   (285.0, "Violeta Cósmico"),    (300.0, "Ciruela Saturnina"),
+            (315.0, "Berenjena Imperial"),  (330.0, "Púrpura Borgoña"),    (345.0, "Granate Editorial"),
+        ]
+
+        def _name_hue_sector(h_deg: float) -> str:
+            h_n = h_deg % 360.0
+            best = min(_HUE_SECTORS, key=lambda item: min(abs(h_n - item[0]), 360.0 - abs(h_n - item[0])))
+            return best[1]
+
+        _EL_OFFSET = {"Fire": 28.0, "Earth": 68.0, "Wood": 136.0, "Water": 198.0, "Air": 244.0, "Metal": 308.0}
+        _SIGN_HUE = {
+            "Aries": 24.0, "Taurus": 122.0, "Gemini": 74.0, "Cancer": 188.0, "Leo": 46.0, "Virgo": 146.0,
+            "Libra": 212.0, "Scorpio": 334.0, "Sagittarius": 268.0, "Capricorn": 304.0, "Aquarius": 232.0, "Pisces": 176.0,
         }
         ys = _norm_element(sig.get("yong_shen") or "")
         sun_el = _ZODIAC_ELEMENT.get(sig.get("sun_sign") or "", "")
-        dom_el = _norm_element(sig.get("dominant_element") or "") or sun_el
-        dm_el = _DAY_MASTER_ELEMENT.get(str(sig.get("bazi_day_master") or "").lower(), "")
-        prim_el = ys or dom_el or dm_el or "Water"
-        order_els = [prim_el] + [el for el in (dm_el, dom_el, "Earth", "Metal", "Fire", "Air", "Wood", "Water") if el and el != prim_el and el in oraculo_bases]
-        seen_els: List[str] = []
-        for el in order_els:
-            if el not in seen_els:
-                seen_els.append(el)
-        el1, el2, el3, el4, el5 = seen_els[0], seen_els[1], seen_els[2], seen_els[3], seen_els[4]
+        dom_el = _norm_element(sig.get("dominant_element") or "") or sun_el or "Earth"
+        dm_el = _DAY_MASTER_ELEMENT.get(str(sig.get("bazi_day_master") or "").lower(), "") or dom_el
+        sun_lon = float(sig.get("sun_lon") or 0.0)
+        v_hash = int(sig.get("vertical_copy_hash") or 0)
+        v_shift = ((v_hash % 73) - 36.0) if v_hash else 0.0  # -36°..+36° vertical positioning shift
 
-        oraculo_accents = {
-            "Water": ((36.0,  0.76, 0.115), (32.0,  0.40, 0.115)),  # Forged copper & roasted terracotta
-            "Fire":  ((78.0,  0.80, 0.105), (200.0, 0.36, 0.085)),  # Saffron gold & deep petrol
-            "Wood":  ((72.0,  0.79, 0.095), (34.0,  0.38, 0.095)),  # Warm brass & sienna
-            "Earth": ((196.0, 0.74, 0.095), (26.0,  0.34, 0.075)),  # Mineral teal & espresso
-            "Metal": ((68.0,  0.80, 0.068), (240.0, 0.32, 0.050)),  # Champagne pewter & charcoal slate
-            "Air":   ((74.0,  0.80, 0.125), (322.0, 0.36, 0.095)),  # Saffron ochre & deep plum
-        }
-        sun_mod = (((float(sig.get("sun_lon") or 0.0) % 30.0) - 15.0) * 0.45)
+        # Axis 1: Brief explicit hue OR continuous Yong Shen / Element base + Sun° degree modulation + vertical shift
+        if sig.get("brief_primary_hue") is not None and not v_hash:
+            h1 = float(sig["brief_primary_hue"]) % 360.0
+        else:
+            ys_off = _EL_OFFSET.get(ys or dom_el, 198.0)
+            sun_deg_mod = (((sun_lon % 30.0) - 15.0) * 0.75) if sun_lon else 0.0
+            h1 = (ys_off + sun_deg_mod + v_shift) % 360.0
 
-        def _oraculo_world(el_key: str, slot_idx: int, rec_m: str, strat: str, subtitle: str) -> Dict[str, Any]:
-            hb, ll, ld, ch, lbl = oraculo_bases[el_key]
-            hv = (hb + (sun_mod if slot_idx == 0 else -sun_mod * 0.5)) % 360.0
-            (adh, adl, adc), (alh, all_, alc) = oraculo_accents[el_key]
-            return {
-                "id": f"eco_{slot_idx + 1}_oraculo_{el_key.lower()}",
+        # Axis 2: Venus magnet
+        v_lon = sig.get("venus_lon")
+        h2 = (float(v_lon) if v_lon is not None else _SIGN_HUE.get(sig.get("venus_sign") or "", (h1 + 112.0) % 360.0)) % 360.0
+
+        # Axis 3: Midheaven & Shadbala authority
+        mc_lon = sig.get("mc_lon")
+        sh_mod = (len(sig.get("shadbala_dominant") or "Sun") * 19.0)
+        h3 = ((float(mc_lon) if mc_lon is not None else _SIGN_HUE.get(sig.get("mc_sign") or "", (h1 + 185.0) % 360.0)) + sh_mod) % 360.0
+
+        # Axis 4: Ascendant & Nakshatra craft resonance
+        asc_lon = sig.get("asc_lon")
+        nak_mod = (sum(ord(c) for c in (sig.get("nakshatra") or "Chitra")) % 47)
+        h4 = ((float(asc_lon) if asc_lon is not None else _SIGN_HUE.get(sig.get("asc_sign") or "", (h1 + 245.0) % 360.0)) + nak_mod) % 360.0
+
+        # Axis 5: Vertical Copy / BaZi / Human Design axis
+        h5 = (_EL_OFFSET.get(dm_el, 120.0) + (float(sig.get("moon_lon") or 42.0) * 0.4) + (v_hash % 97)) % 360.0
+
+        # Axis 6: Numerology + TCM thermal axis (never identical monochrome across clients)
+        lp = int(sig.get("life_path") or 5)
+        tcm_t = float(sig.get("tcm_temp") or 0.0)
+        h6 = ((lp * 38.0) + (tcm_t * -45.0) + (sun_lon * 0.25)) % 360.0
+
+        raw_axes = [
+            (h1, 0.135, "Committed", f"Sol {sig.get('sun_sign') or 'Natal'} · Yong Shen {ys or dom_el}"),
+            (h2, 0.128, "Committed", f"Venus {sig.get('venus_sign') or 'Estético'}"),
+            (h3, 0.140, "Full Palette", f"MC {sig.get('mc_sign') or 'Autoridad'} · {sig.get('shadbala_dominant') or 'Shadbala'}"),
+            (h4, 0.125, "Full Palette", f"Asc {sig.get('asc_sign') or 'Lagna'} · {sig.get('nakshatra') or 'Nakshatra'}"),
+            (h5, 0.132, "Committed", f"BaZi {sig.get('bazi_day_master') or dm_el} · {sig.get('hd_type') or 'Vertical'}"),
+            (h6, 0.115, "Restrained", f"Camino {lp} · TCM {'Cálido' if tcm_t > 0.1 else ('Fresco' if tcm_t < -0.1 else 'Balanceado')}"),
+        ]
+
+        placed_hues: List[float] = []
+        raw_ecos: List[Dict[str, Any]] = []
+        for slot_idx, (cand_h, base_c, strat, subtitle) in enumerate(raw_axes):
+            hv = cand_h % 360.0
+            for _ in range(12):
+                if all(min(abs(hv - ph), 360.0 - abs(hv - ph)) >= 32.0 for ph in placed_hues):
+                    break
+                hv = (hv + 34.0) % 360.0
+            placed_hues.append(hv)
+            acc_h = (hv + (142.0 if slot_idx % 2 == 0 else 218.0)) % 360.0
+            is_warm_gold = 55.0 <= hv <= 105.0
+            lbl = _name_hue_sector(hv)
+            acc_lbl = _name_hue_sector(acc_h)
+            ll = 0.42 if is_warm_gold else 0.39
+            ld = 0.56 if is_warm_gold else 0.50
+            raw_ecos.append({
+                "id": f"eco_{slot_idx + 1}_oraculo_h{int(round(hv))}",
                 "name": f"{lbl} ({subtitle})",
-                "recommended_mode": rec_m,
+                "recommended_mode": "dark",
                 "color_strategy": strat,
-                "concept": f"Ecosistema {el_key} sobre el espectro completo OKLCH ({round(hv)}°) con profundidad PB19 y acento complementario.",
+                "concept": f"Espectro continuo OKLCH {round(hv, 1)}° ({lbl}) + acento {round(acc_h, 1)}° ({acc_lbl}) derivado de {subtitle}.",
                 "light": {
-                    "background": make_color_token(0.978, 0.007, hv, "Lienzo claro")["hex"],
-                    "surface": make_color_token(0.944, 0.011, hv, "Superficie Z1")["hex"],
-                    "primary": make_color_token(ll, ch, hv, f"Primario {lbl}")["hex"],
-                    "accent": make_color_token(all_, alc, alh, "Acento focal")["hex"],
+                    "background": make_color_token(0.978, 0.008, hv, "Lienzo claro")["hex"],
+                    "surface": make_color_token(0.944, 0.012, hv, "Superficie Z1")["hex"],
+                    "primary": make_color_token(ll, base_c, hv, f"Primario {lbl}")["hex"],
+                    "accent": make_color_token(0.38, 0.105, acc_h, f"Acento {acc_lbl}")["hex"],
                     "secondary": make_color_token(0.45, 0.025, hv, "Secundario")["hex"],
                     "text_primary": make_color_token(0.155, 0.012, hv, "Tinta principal")["hex"],
                     "text_muted": make_color_token(0.440, 0.012, hv, "Tinta secundaria")["hex"],
                 },
                 "dark": {
-                    "background": make_color_token(0.132, 0.012, hv, "Lienzo oscuro")["hex"],
-                    "surface": make_color_token(0.184, 0.013, hv, "Superficie Z1 oscura")["hex"],
-                    "primary": make_color_token(ld, ch, hv, f"Primario Step-9 {lbl}")["hex"],
-                    "accent": make_color_token(adl, adc, adh, "Acento luminoso")["hex"],
+                    "background": make_color_token(0.132, 0.013, hv, "Lienzo oscuro")["hex"],
+                    "surface": make_color_token(0.184, 0.015, hv, "Superficie Z1 oscura")["hex"],
+                    "primary": make_color_token(ld, base_c, hv, f"Primario Step-9 {lbl}")["hex"],
+                    "accent": make_color_token(0.77, 0.095, acc_h, f"Acento {acc_lbl}")["hex"],
                     "secondary": make_color_token(0.65, 0.020, hv, "Secundario oscuro")["hex"],
-                    "text_primary": make_color_token(0.932, 0.007, hv, "Marfil anti-halación")["hex"],
-                    "text_muted": make_color_token(0.730, 0.010, hv, "Gris tintado")["hex"],
+                    "text_primary": make_color_token(0.932, 0.008, hv, "Marfil anti-halación")["hex"],
+                    "text_muted": make_color_token(0.730, 0.011, hv, "Gris tintado")["hex"],
                 },
-            }
-
-        chart_axis = " · ".join([p for p in (f"Yong Shen {ys}" if ys else "", f"DM {sig.get('bazi_day_master')}" if sig.get("bazi_day_master") else "", f"Nakshatra {sig.get('nakshatra')}" if sig.get("nakshatra") else "", f"Sol {sig.get('sun_sign')}" if sig.get("sun_sign") else "") if p]) or "Síntesis Oráculo"
-        raw_ecos = [
-            _oraculo_world(el1, 0, "dark", "Committed", chart_axis),
-            _oraculo_world(el2, 1, "dark", "Committed", f"Contrapeso {el2}"),
-            _oraculo_world(el3, 2, "dark", "Full Palette", f"Armonía {el3}"),
-            _oraculo_world(el4, 3, "dark", "Full Palette", f"Expansión {el4}"),
-            _oraculo_world(el5, 4, "dark", "Committed", f"Síntesis {el5}"),
-            {
-                "id": "eco_6_oraculo_monochrome",
-                "name": "Monolito Arquitectónico (Obsidiana & Alabastro)",
-                "recommended_mode": "dark",
-                "color_strategy": "Restrained",
-                "concept": "Contraste tipográfico acromático cálido: cero ruido cromático, máxima autoridad.",
-                "dark": {"background": "#121316", "surface": "#1a1c20", "primary": "#f3f0ea", "accent": "#c9c4ba", "secondary": "#8c8982", "text_primary": "#f4f2ec", "text_muted": "#a3a098"},
-                "light": {"background": "#faf8f4", "surface": "#efede7", "primary": "#16171b", "accent": "#3f4148", "secondary": "#66635d", "text_primary": "#141518", "text_muted": "#53504a"},
-            },
-        ]
-        ecos, _ = compile_art_direction_ecosystems(raw_ecos, source_label="oraculo_full_spectrum_pb19")
+            })
+        ecos, _ = compile_art_direction_ecosystems(raw_ecos, source_label="oraculo_continuous_360_oklch")
         if sib_used_ids and ecos[0]["id"] in sib_used_ids:
             for i in range(1, len(ecos)):
                 if ecos[i]["id"] not in sib_used_ids:

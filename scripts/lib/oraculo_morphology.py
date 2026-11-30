@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-ENGINE_VERSION = "2.1"
+ENGINE_VERSION = "3.0"
 
 _SIGN_MAP = {
     "aries": "Aries", "tauro": "Taurus", "taurus": "Taurus", "géminis": "Gemini",
@@ -929,53 +929,54 @@ def compile_design_dna(
             "token_effect": f"hover {kinetic_dna['duration_hover']} · reveal {kinetic_dna['duration_reveal']} · hero {kinetic_dna['duration_hero']}",
         })
 
-    # Build concrete 2026 anti-banding multi-stop OKLCH gradients & tonal specular CTAs
-    def _smooth_glow(color_var: str, peak: float, anchor: str) -> str:
+    # Build concrete 2026 anti-banding 7-stop vivid OKLCH atmospheric gradients & tonal specular CTAs
+    def _smooth_glow(color_var: str, peak: float, anchor: str, shape: str = "ellipse 115% 75%") -> str:
         stops = [
             (peak, "0%"),
-            (round(peak * 0.68, 2), "18%"),
-            (round(peak * 0.36, 2), "38%"),
-            (round(peak * 0.15, 2), "60%"),
-            (round(peak * 0.04, 2), "82%"),
+            (round(peak * 0.74, 2), "14%"),
+            (round(peak * 0.48, 2), "30%"),
+            (round(peak * 0.26, 2), "48%"),
+            (round(peak * 0.11, 2), "66%"),
+            (round(peak * 0.03, 2), "84%"),
         ]
         parts = [f"color-mix(in oklch, {color_var} {pct}%, transparent) {pos}" for pct, pos in stops]
         parts.append("transparent 100%")
-        return f"radial-gradient(ellipse 115% 75% at {anchor}, {', '.join(parts)})"
+        return f"radial-gradient({shape} at {anchor}, {', '.join(parts)})"
 
     def _smooth_hero(color_var: str, peak: float, angle: int) -> str:
         s1 = f"color-mix(in oklch, {color_var} {round(peak, 2)}%, var(--brand-surface)) 0%"
-        s2 = f"color-mix(in oklch, {color_var} {round(peak * 0.55, 2)}%, var(--brand-surface)) 28%"
-        s3 = f"color-mix(in oklch, {color_var} {round(peak * 0.22, 2)}%, var(--brand-surface)) 58%"
-        s4 = "color-mix(in oklch, var(--brand-surface) 45%, var(--brand-bg)) 84%"
+        s2 = f"color-mix(in oklch, {color_var} {round(peak * 0.60, 2)}%, var(--brand-surface)) 26%"
+        s3 = f"color-mix(in oklch, {color_var} {round(peak * 0.28, 2)}%, var(--brand-surface)) 54%"
+        s4 = "color-mix(in oklch, var(--brand-surface) 45%, var(--brand-bg)) 82%"
         s5 = "var(--brand-bg) 100%"
         return f"linear-gradient({angle}deg in oklch, {s1}, {s2}, {s3}, {s4}, {s5})"
 
     def _grad_set(is_dark: bool) -> Dict[str, str]:
-        hp = 9.0 if is_dark else 6.5
-        gp = 18.0 if is_dark else 11.5
+        hp = 14.0 if is_dark else 9.0
+        gp = 30.0 if is_dark else 18.0
         if is_dark:
-            cta_g = "linear-gradient(180deg in oklch, color-mix(in oklch, var(--brand-primary) 88%, white 12%) 0%, var(--brand-primary) 46%, color-mix(in oklch, var(--brand-primary) 90%, black 10%) 100%)"
+            cta_g = "linear-gradient(180deg in oklch, color-mix(in oklch, var(--brand-primary) 86%, white 14%) 0%, var(--brand-primary) 46%, color-mix(in oklch, var(--brand-primary) 88%, black 12%) 100%)"
         else:
             cta_g = "linear-gradient(180deg in oklch, color-mix(in oklch, var(--brand-primary) 92%, white 8%) 0%, var(--brand-primary) 50%, color-mix(in oklch, var(--brand-primary) 88%, black 12%) 100%)"
 
-        if grad_strat == "architectural_beam":
-            hero_g = _smooth_hero("var(--brand-primary)", hp * 0.85, grad_angle)
-            glow_g = _smooth_glow("var(--brand-primary)", gp * 0.90, glow_anchor)
-        elif grad_strat == "abyssal_mesh":
+        if grad_strat in ("architectural_beam", "volumetric_beam"):
+            hero_g = _smooth_hero("var(--brand-primary)", hp * 0.90, grad_angle)
+            glow_g = f"{_smooth_glow('var(--brand-primary)', gp * 0.95, glow_anchor)}, {_smooth_glow('var(--brand-accent)', gp * 0.45, '88% 18%')}"
+        elif grad_strat in ("abyssal_mesh", "aurora_mesh"):
             hero_g = _smooth_hero("var(--brand-primary)", hp, grad_angle)
-            glow_g = f"{_smooth_glow('var(--brand-primary)', gp, glow_anchor)}, {_smooth_glow('var(--brand-accent)', gp * 0.45, '82% 88%')}"
-        elif grad_strat == "solar_crown":
-            hero_g = _smooth_hero("var(--brand-accent)", hp * 0.90, grad_angle)
-            glow_g = _smooth_glow("var(--brand-accent)", gp * 0.95, glow_anchor)
-        elif grad_strat == "mineral_sheen":
-            hero_g = _smooth_hero("var(--brand-primary)", hp * 0.70, grad_angle)
-            glow_g = _smooth_glow("var(--brand-primary)", gp * 0.78, glow_anchor)
-        elif grad_strat == "prism_kinetic":
+            glow_g = f"{_smooth_glow('var(--brand-primary)', gp, '18% 12%')}, {_smooth_glow('var(--brand-accent)', gp * 0.72, '84% 78%')}"
+        elif grad_strat in ("solar_crown", "solar_horizon"):
+            hero_g = _smooth_hero("var(--brand-accent)", hp * 0.92, grad_angle)
+            glow_g = f"{_smooth_glow('var(--brand-accent)', gp * 0.90, '50% 0%')}, {_smooth_glow('var(--brand-primary)', gp * 0.65, '50% 42%')}"
+        elif grad_strat in ("mineral_sheen", "orbital_halo"):
+            hero_g = _smooth_hero("var(--brand-primary)", hp * 0.80, grad_angle)
+            glow_g = f"{_smooth_glow('var(--brand-primary)', gp * 0.95, '50% 24%', 'circle')}, {_smooth_glow('var(--brand-accent)', gp * 0.55, '50% 24%', 'ellipse 120% 70%')}"
+        elif grad_strat in ("prism_kinetic", "prism_ribbon"):
             hero_g = _smooth_hero("var(--brand-primary)", hp * 0.95, grad_angle)
-            glow_g = f"{_smooth_glow('var(--brand-accent)', gp * 0.85, glow_anchor)}, {_smooth_glow('var(--brand-primary)', gp * 0.55, '15% 85%')}"
-        else:  # editorial_horizon
+            glow_g = f"{_smooth_glow('var(--brand-accent)', gp * 0.88, '22% 20%')}, {_smooth_glow('var(--brand-primary)', gp * 0.78, '78% 15%')}, {_smooth_glow('var(--brand-secondary)', gp * 0.48, '50% 85%')}"
+        else:  # editorial_horizon / obsidian_architect
             hero_g = _smooth_hero("var(--brand-primary)", hp * 0.88, grad_angle)
-            glow_g = _smooth_glow("var(--brand-primary)", gp * 0.92, glow_anchor)
+            glow_g = f"{_smooth_glow('var(--brand-primary)', gp * 0.90, glow_anchor)}, {_smooth_glow('var(--brand-accent)', gp * 0.35, '85% 90%')}"
         return {"hero": hero_g, "cta": cta_g, "glow": glow_g}
 
     def _shadow_set(is_dark: bool) -> Dict[str, str]:
@@ -1057,8 +1058,29 @@ def compile_design_dna_variants(
     Variant #1 is the primary chart/archetype match; #2..#6 explore complementary geometries.
     """
     base_dna = compile_design_dna(signature, vertical_archetype=vertical_archetype, surface_geometry_override=surface_geometry_override, brand_seed=brand_seed)
+    astro = signature.get("astrology") or {}
+    bazi = signature.get("bazi") or {}
+    hd = signature.get("human_design") or {}
+    num = signature.get("numerology") or {}
+    tcm = signature.get("tcm") or {}
+    has_orac = bool(signature.get("has_oraculo"))
+
+    sun_lbl = astro.get("sun_sign") or vertical_archetype.replace("_", " ").title()
+    venus_lbl = astro.get("venus_sign") or "Estética"
+    h7_lbl = astro.get("house_7_sign") or "Conversión"
+    h8_lbl = astro.get("house_8_sign") or "Autoridad"
+    bazi_lbl = bazi.get("yong_shen") or bazi.get("day_master_element") or "Balance"
+    hd_lbl = f"{hd.get('energy_type') or 'Cinética'} · {astro.get('nakshatra') or 'Core'}"
+
+    base_rc = int(re.sub(r"[^\d]", "", str(base_dna["corner_geometry"]["radius_card"])) or "14")
+    venus_el = _SIGN_ELEMENT.get(astro.get("venus_sign") or "", "Earth")
+    h7_el = _SIGN_ELEMENT.get(astro.get("house_7_sign") or "", "Air")
+    h8_el = _SIGN_ELEMENT.get(astro.get("house_8_sign") or "", "Fire")
+    lp = int(num.get("life_path") or 5)
+    tcm_temp = float(tcm.get("temperature_score") or 0.0)
+
     presets = [
-        ("dna_1_squircle_editorial", "Squircle Editorial (Principal)", {
+        ("dna_1_solar_core", f"Síntesis Natal ({sun_lbl})" if has_orac else "Principal Editorial", {
             "corner_shape": base_dna["corner_geometry"]["corner_shape"],
             "radius_card": base_dna["corner_geometry"]["radius_card"],
             "radius_control": base_dna["corner_geometry"]["radius_control"],
@@ -1066,35 +1088,73 @@ def compile_design_dna_variants(
             "layout_archetype": base_dna["layout_and_spacing"]["layout_archetype"],
             "gradient_strategy": base_dna["gradient_dna"]["strategy"],
         }),
-        ("dna_2_round_luminous", "Curva Luminosa & Píldora", {
-            "corner_shape": "round", "radius_card": "20px", "radius_control": "999px",
-            "button_style": "pill_luminous", "layout_archetype": "gallery_horizontal_flow",
-            "gradient_strategy": "solar_crown", "elevation_style": "layered_depth",
+        ("dna_2_venus_magnet", f"Imán Venus ({venus_lbl})" if has_orac else "Curva Luminosa & Píldora", {
+            "corner_shape": "round" if venus_el in ("Water", "Air") else "superellipse(1.5)",
+            "radius_card": f"{min(24, base_rc + 5)}px",
+            "radius_control": "999px" if venus_el in ("Water", "Fire") else "12px",
+            "button_style": "pill_luminous" if venus_el in ("Water", "Air") else "squircle_tactile",
+            "layout_archetype": "inverted_editorial_5_7" if venus_el in ("Air", "Fire") else "monolith_centered_pillar",
+            "gradient_strategy": "solar_crown" if venus_el in ("Fire", "Earth") else "abyssal_mesh",
+            "elevation_style": "layered_depth",
         }),
-        ("dna_3_superellipse_bento", "Superelipse Modular Bento", {
-            "corner_shape": "superellipse(1.6)", "radius_card": "16px", "radius_control": "10px",
-            "button_style": "squircle_tactile", "layout_archetype": "bento_modular_hub",
-            "gradient_strategy": "editorial_horizon", "elevation_style": "soft_shadow",
+        ("dna_3_house7_conversion", f"Espejo Casa 7 ({h7_lbl})" if has_orac else "Modular Conversión", {
+            "corner_shape": "squircle" if h7_el in ("Earth", "Water") else "superellipse(1.6)",
+            "radius_card": f"{max(10, base_rc - 2)}px",
+            "radius_control": "10px",
+            "button_style": "squircle_tactile" if h7_el in ("Water", "Earth") else "solid_bevel_glow",
+            "layout_archetype": "bento_modular_3x2" if (lp % 2 == 0) else "split_balanced_50_50",
+            "gradient_strategy": "editorial_horizon",
+            "elevation_style": "soft_shadow",
         }),
-        ("dna_4_soft_architectural", "Arquitectura Suave", {
-            "corner_shape": "round", "radius_card": "10px", "radius_control": "6px",
-            "button_style": "monolith_slab", "layout_archetype": "editorial_split_sticky",
-            "gradient_strategy": "architectural_beam", "elevation_style": "layered_depth",
+        ("dna_4_house8_authority", f"Poder Casa 8 ({h8_lbl})" if has_orac else "Autoridad Estructural", {
+            "corner_shape": "round",
+            "radius_card": f"{max(8, base_rc - 5)}px",
+            "radius_control": "6px",
+            "button_style": "monolith_slab",
+            "layout_archetype": "swiss_manifesto_stack" if h8_el in ("Earth", "Fire") else "asymmetric_editorial_7_5",
+            "gradient_strategy": "architectural_beam",
+            "elevation_style": "layered_depth",
         }),
-        ("dna_5_faceted_jewel", "Bisel Joyero Facetado", {
-            "corner_shape": "bevel", "radius_card": "12px", "radius_control": "6px",
-            "button_style": "split_frame", "layout_archetype": "monolith_centered_pillar",
-            "gradient_strategy": "mineral_sheen", "elevation_style": "layered_depth",
+        ("dna_5_bazi_balance", f"Balance {bazi_lbl} & TCM" if has_orac else "Equilibrio Mineral", {
+            "corner_shape": "bevel" if tcm_temp > 0.15 else "squircle",
+            "radius_card": f"{max(10, base_rc - 3)}px",
+            "radius_control": "8px",
+            "button_style": "split_frame" if tcm_temp > 0.15 else "outlined_magnetic",
+            "layout_archetype": "monolith_centered_pillar" if tcm_temp < 0 else "split_balanced_50_50",
+            "gradient_strategy": "mineral_sheen",
+            "elevation_style": "layered_depth",
         }),
-        ("dna_6_swiss_precision", "Suizo Minimalista", {
-            "corner_shape": "round", "radius_card": "4px", "radius_control": "4px",
-            "button_style": "outlined_magnetic", "layout_archetype": "manifesto_swiss_grid",
-            "gradient_strategy": "prism_kinetic", "elevation_style": "border_1px",
+        ("dna_6_hd_nakshatra", f"{hd_lbl}" if has_orac else "Suizo Minimalista", {
+            "corner_shape": "round",
+            "radius_card": "6px" if (hd.get("defined_centers_count") or 0) >= 4 else "14px",
+            "radius_control": "6px",
+            "button_style": "outlined_magnetic",
+            "layout_archetype": "bento_modular_3x2" if has_orac else "swiss_manifesto_stack",
+            "gradient_strategy": "prism_kinetic",
+            "elevation_style": "border_1px",
         }),
     ]
+    all_layouts = [
+        "asymmetric_editorial_7_5", "inverted_editorial_5_7", "monolith_centered_pillar",
+        "split_balanced_50_50", "bento_modular_3x2", "swiss_manifesto_stack",
+    ]
+    all_buttons = [
+        "solid_bevel_glow", "pill_luminous", "squircle_tactile",
+        "monolith_slab", "split_frame", "outlined_magnetic",
+    ]
+    used_layouts: set[str] = set()
+    used_buttons: set[str] = set()
     variants: List[Dict[str, Any]] = []
     for vid, vname, ov_patch in presets:
-        merged_ov = {**(surface_geometry_override or {}), **ov_patch}
+        cand_ly = str(ov_patch.get("layout_archetype") or base_dna["layout_and_spacing"]["layout_archetype"])
+        if cand_ly not in all_layouts or cand_ly in used_layouts:
+            cand_ly = next((ly_i for ly_i in all_layouts if ly_i not in used_layouts), cand_ly)
+        used_layouts.add(cand_ly)
+        cand_btn = str(ov_patch.get("button_style") or base_dna["corner_geometry"]["button_style"])
+        if cand_btn not in all_buttons or cand_btn in used_buttons:
+            cand_btn = next((b_i for b_i in all_buttons if b_i not in used_buttons), cand_btn)
+        used_buttons.add(cand_btn)
+        merged_ov = {**(surface_geometry_override or {}), **ov_patch, "layout_archetype": cand_ly, "button_style": cand_btn}
         dna = compile_design_dna(signature, vertical_archetype=vertical_archetype, surface_geometry_override=merged_ov, brand_seed=brand_seed)
         dna["id"] = vid
         dna["name"] = vname

@@ -38,20 +38,43 @@ from oraculo_morphology import (  # noqa: E402
 )
 
 
-ENGINE_VERSION = "2.1"
+ENGINE_VERSION = "3.0"
 
 SERIF_FAMILIES = {
     "source serif 4", "literata", "eb garamond", "bodoni moda",
     "spectral", "bitter", "brygada 1918", "crimson pro", "lora",
+    "cormorant garamond", "fraunces", "newsreader", "instrument serif",
+    "dm serif display", "playfair display", "cinzel", "marcellus",
+    "prata", "italiana", "libre caslon display", "crimson pro",
+    "vollkorn", "alegreya", "philosopher", "yeseva one", "cardo",
+    "gilda display", "ibm plex serif",
 }
 
 LAYOUT_OPTIONS = [
-    ("asymmetric_editorial_7_5", "Texto Izq + Prueba Der (7/5)"),
-    ("inverted_editorial_5_7", "Prueba Izq + Texto Der (5/7)"),
-    ("monolith_centered_pillar", "Editorial Centrado"),
-    ("split_balanced_50_50", "Split 50/50 Equilibrado"),
-    ("bento_modular_3x2", "Bento Modular (3 Cols)"),
-    ("swiss_manifesto_stack", "Manifiesto Full-Width"),
+    ("asymmetric_editorial_7_5", "Desktop: Texto Izq + Prueba Der (7/5)"),
+    ("inverted_editorial_5_7", "Desktop: Prueba Izq + Texto Der (5/7)"),
+    ("monolith_centered_pillar", "Desktop: Editorial Centrado"),
+    ("split_balanced_50_50", "Desktop: Split 50/50 Equilibrado"),
+    ("bento_modular_3x2", "Desktop: Bento Modular (3 Cols)"),
+    ("swiss_manifesto_stack", "Desktop: Manifiesto Full-Width"),
+]
+
+MOBILE_LAYOUT_OPTIONS = [
+    ("compact_above_fold", "Mobile: Compacto Above-the-Fold"),
+    ("hero_first_left", "Mobile: Hero Izquierda"),
+    ("hero_first_center", "Mobile: Hero Centrado + CTA Full"),
+    ("proof_first_top", "Mobile: Tarjeta Prueba Arriba"),
+    ("header_centered_stack", "Mobile: Header Centrado Protagonista"),
+    ("editorial_tight", "Mobile: Editorial Ajustado (2-Col Pilares)"),
+]
+
+GRADIENT_PRESETS = [
+    ("aurora_mesh", "Fondo: Aurora Dual OKLCH"),
+    ("volumetric_beam", "Fondo: Haz Volumétrico"),
+    ("solar_horizon", "Fondo: Horizonte Solar"),
+    ("orbital_halo", "Fondo: Halo Orbital"),
+    ("prism_ribbon", "Fondo: Prisma Cromático"),
+    ("obsidian_architect", "Fondo: Obsidiana Especular"),
 ]
 
 SYMBOL_STYLES = [
@@ -224,32 +247,70 @@ def _extract_font_ecosystems(font_manifest: Optional[Dict[str, Any]]) -> Tuple[L
     return out, sel_id, links
 
 
-def _derive_landing_copy(brand: str, brandbook: Optional[Dict[str, Any]], vertical_data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _derive_landing_copy(brand: str, brandbook: Optional[Dict[str, Any]], vertical_data: Optional[Dict[str, Any]], brief_text: str = "") -> Dict[str, Any]:
     bb = brandbook or {}
     vd = vertical_data or {}
     meta = bb.get("metadata") or {}
     arch = bb.get("brand_architecture") or {}
-    public_name = str(vd.get("display_name") or meta.get("public_brand_name") or brand or "MARCA").split("—")[0].strip()
+    raw_name = str(vd.get("display_name") or meta.get("public_brand_name") or brand or "MARCA").split("—")[0].strip()
+    public_name = raw_name if raw_name else brand
+
+    um = vd.get("unique_mechanism") or {}
+    onto = vd.get("ontological_foundation") or {}
+    um_name = str(um.get("name") or "").strip()
+    thesis = str(onto.get("thesis") or "").strip()
+    role_desc = str(vd.get("role_in_ecosystem") or "").strip()
+
+    # Extract authentic Spanish Oráculo brand narrative when vertical.json is absent
+    brief_avatar = ""
+    brief_magnet = ""
+    if brief_text:
+        m_av = re.search(r"Nombre\s*:\s*[“\"«]?([^”\"»\n]{4,60})", brief_text, re.IGNORECASE)
+        if m_av:
+            brief_avatar = m_av.group(1).strip().rstrip(".")
+        m_mag = re.search(r"im[aá]n\s+visual[^:]*:\s*([^\n.]{8,110})", brief_text, re.IGNORECASE)
+        if m_mag:
+            brief_magnet = m_mag.group(1).strip()
+
     essence = str(arch.get("brand_essence") or "").strip()
     purpose = str(arch.get("purpose") or "").strip()
     mission = str(arch.get("mission") or "").strip()
-    um_name = str((vd.get("unique_mechanism") or {}).get("name") or "").strip()
+    # Avoid English-only essence mixing into Spanish UI
+    if essence and re.search(r"\b(the|and|with|for|architecture|sovereign)\b", essence, re.I):
+        essence = ""
 
-    subtitle = purpose if (purpose and len(purpose.split()) <= 24) else (mission if (mission and len(mission.split()) <= 24) else f"Arquitectura visual, tipografía de precisión y sistemas digitales propios diseñados para {public_name}.")
-    h1_lead = essence if (essence and 4 <= len(essence.split()) <= 10) else "Diseño con identidad propia,"
-    h1_em = um_name or "arquitectura viva"
-    h1_tail = "y contraste verificado para convertir."
+    if thesis and len(thesis.split()) <= 28:
+        subtitle = thesis
+    elif role_desc and len(role_desc.split()) <= 28:
+        subtitle = role_desc
+    elif purpose and len(purpose.split()) <= 26:
+        subtitle = purpose
+    elif mission and len(mission.split()) <= 26:
+        subtitle = mission
+    elif brief_magnet:
+        subtitle = f"Sistema diseñado para {brief_avatar or public_name}: {brief_magnet}."
+    else:
+        subtitle = f"Arquitectura visual, tipografía de precisión y sistemas digitales propios diseñados para {public_name}."
 
-    pillars = []
-    for v in (arch.get("values") or [])[:3]:
-        s = str(v)
-        t, d = s.split(":", 1) if ":" in s else (s[:42], s)
-        pillars.append({"title": t.strip(), "desc": d.strip()})
+    h1_lead = essence if (essence and 3 <= len(essence.split()) <= 8) else (f"{public_name}:" if um_name else "Identidad propia,")
+    h1_em = um_name or (brief_avatar if brief_avatar else "presencia magnética")
+    h1_tail = "y contraste real para convertir."
+
+    pillars: List[Dict[str, str]] = []
+    for p_str in (um.get("pillars") or [])[:3]:
+        ps = str(p_str).strip()
+        if ps:
+            pillars.append({"title": ps[:46] + ("…" if len(ps) > 46 else ""), "desc": ps})
+    if not pillars:
+        for v in (arch.get("values") or [])[:3]:
+            s = str(v)
+            t, d = s.split(":", 1) if ":" in s else (s[:42], s)
+            pillars.append({"title": t.strip(), "desc": d.strip()})
     while len(pillars) < 3:
         defaults = [
             {"title": "Jerarquía y Lectura Sostenida", "desc": "Proporción tipográfica calibrada y contraste AAA para sostener atención sin fatiga visual."},
-            {"title": "Profundidad en OKLCH", "desc": "Superficies elevadas por luminancia real, gradientes limpios y sombras direccionales coherentes."},
-            {"title": "Geometría de Superficie", "desc": "Radios, esquinas y cadencia espacial derivados de la dirección de arte del proyecto."},
+            {"title": "Profundidad en OKLCH", "desc": "Superficies elevadas por luminancia real, atmósferas vivas y sombras direccionales coherentes."},
+            {"title": "Geometría de Superficie", "desc": "Radios, esquinas y cadencia espacial derivados directamente de la dirección de arte."},
         ]
         pillars.append(defaults[len(pillars)])
     initials = "".join(w[0] for w in public_name.split()[:2] if w).upper() or brand[:2].upper()
@@ -258,7 +319,7 @@ def _derive_landing_copy(brand: str, brandbook: Optional[Dict[str, Any]], vertic
         "h1_lead": h1_lead, "h1_em": h1_em, "h1_tail": h1_tail, "subtitle": subtitle,
         "cta_primary": "Solicitar diagnóstico", "cta_secondary": "Explorar sistema",
         "pillars": pillars[:3],
-        "quote": f"Cada superficie de {public_name} responde a un sistema verificable: contraste medido, tipografía real y geometría sin plantillas.",
+        "quote": thesis or f"Cada superficie de {public_name} responde a un sistema verificable: contraste medido, tipografía real y geometría sin plantillas.",
     }
 
 
@@ -272,6 +333,7 @@ def render_unified_preview_html(
     output_dir: Optional[Path] = None,
     previews_dir: Optional[Path] = None,
     title: str = "",
+    brief_text: str = "",
 ) -> str:
     cm = chroma_manifest or {}
     fm = font_manifest or {}
@@ -292,7 +354,7 @@ def render_unified_preview_html(
 
     has_oraculo = bool(active_dna.get("has_oraculo") or cm.get("inputs_used", {}).get("has_oraculo") or fm.get("has_oraculo"))
     mode_badge = "ORÁCULO 8D" if has_oraculo else "ART DIRECTION"
-    copy = _derive_landing_copy(brand, brandbook, vertical_data)
+    copy = _derive_landing_copy(brand, brandbook, vertical_data, brief_text=brief_text)
 
     sel_eco_obj = next((e for e in ecos if e["id"] == sel_eco_id), ecos[0])
     sel_font_obj = next((f for f in font_ecos if f["id"] == sel_font_id), font_ecos[0])
@@ -492,8 +554,17 @@ def render_unified_preview_html(
     dna_options = "".join(f'<option value="{html_lib.escape(d["id"])}"{" selected" if d["id"] == sel_dna_id else ""}>{html_lib.escape(d["name"])}</option>' for d in dna_variants)
     init_layout = ly.get("layout_archetype", "asymmetric_editorial_7_5")
     layout_options = "".join(f'<option value="{lid}"{" selected" if lid == init_layout else ""}>{html_lib.escape(lname)}</option>' for lid, lname in LAYOUT_OPTIONS)
-    sym_options = "".join(f'<option value="{sid}">{html_lib.escape(sname)}</option>' for sid, sname in SYMBOL_STYLES)
-    kin_options = "".join(f'<option value="{kid}">{html_lib.escape(kname)}</option>' for kid, kname, _ in KINETIC_PRESETS)
+    init_mob_layout = "proof_first_top" if init_layout == "inverted_editorial_5_7" else ("hero_first_center" if init_layout == "monolith_centered_pillar" else "compact_above_fold")
+    mobile_layout_options = "".join(f'<option value="{mid}"{" selected" if mid == init_mob_layout else ""}>{html_lib.escape(mname)}</option>' for mid, mname in MOBILE_LAYOUT_OPTIONS)
+    strat_raw = str((active_dna.get("gradient_dna") or {}).get("strategy") or "aurora_mesh")
+    _grad_map = {"abyssal_mesh": "aurora_mesh", "architectural_beam": "volumetric_beam", "solar_crown": "solar_horizon", "mineral_sheen": "orbital_halo", "prism_kinetic": "prism_ribbon", "editorial_horizon": "obsidian_architect"}
+    init_grad = _grad_map.get(strat_raw, strat_raw if strat_raw in dict(GRADIENT_PRESETS) else "aurora_mesh")
+    gradient_options = "".join(f'<option value="{gid}"{" selected" if gid == init_grad else ""}>{html_lib.escape(gname)}</option>' for gid, gname in GRADIENT_PRESETS)
+    motion_arch = str(ki.get("motion_archetype") or "").lower()
+    init_kin = "staggered_precision" if "swift" in motion_arch or "precision" in motion_arch else ("orbital_float" if "fluid" in motion_arch or "orbital" in motion_arch else "editorial_reveal")
+    init_sym = "diamond_frame" if "swift" in motion_arch else ("squircle_badge" if cg.get("corner_shape") == "squircle" else "circle_seal")
+    sym_options = "".join(f'<option value="{sid}"{" selected" if sid == init_sym else ""}>{html_lib.escape(sname)}</option>' for sid, sname in SYMBOL_STYLES)
+    kin_options = "".join(f'<option value="{kid}"{" selected" if kid == init_kin else ""}>{html_lib.escape(kname)}</option>' for kid, kname, _ in KINETIC_PRESETS)
 
     payload_json = json.dumps({
         "brand": brand,
@@ -507,17 +578,23 @@ def render_unified_preview_html(
         "selectedFontEco": sel_font_id,
         "selectedDna": sel_dna_id,
         "selectedLayout": init_layout,
-        "selectedSymbolStyle": "circle_seal",
-        "selectedKinetic": "staggered_precision",
+        "selectedMobileLayout": init_mob_layout,
+        "selectedGrad": init_grad,
+        "selectedSymbolStyle": init_sym,
+        "selectedKinetic": init_kin,
         "kineticDelayMs": 450,
         "kineticDurationMs": 1400,
+        "mobilePadY": 22,
+        "mobilePadX": 16,
+        "logoSizePx": 22,
+        "iconSizePx": 42,
         "defaultMode": "dark",
         "symbolSvgRaw": sm.get("svg_mono") or "",
         "svgByUuid": svg_by_uuid,
     }, ensure_ascii=False)
 
     return f"""<!DOCTYPE html>
-<html lang="es" data-theme="dark" data-layout-archetype="{html_lib.escape(init_layout)}" data-button-style="{html_lib.escape(cg.get('button_style','solid_bevel_glow'))}">
+<html lang="es" data-theme="dark" data-layout-archetype="{html_lib.escape(init_layout)}" data-mobile-layout="{html_lib.escape(init_mob_layout)}" data-grad-preset="{html_lib.escape(init_grad)}" data-button-style="{html_lib.escape(cg.get('button_style','solid_bevel_glow'))}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -540,6 +617,10 @@ def render_unified_preview_html(
     --brand-ease-primary: {ki.get('easing_reveal','cubic-bezier(0.16, 1, 0.3, 1)')};
     --kinetic-delay: 450ms;
     --kinetic-duration: 1400ms;
+    --lp-mobile-pad-y: 22px;
+    --lp-mobile-pad-x: 16px;
+    --lp-logo-size: 22px;
+    --lp-icon-size: 42px;
     --font-display: '{html_lib.escape(sel_font_obj["display_family"])}', {disp_gen};
     --font-body: '{html_lib.escape(sel_font_obj["body_family"])}', system-ui, sans-serif;
     --font-accent: '{html_lib.escape(sel_font_obj["accent_family"])}', {acc_gen};
@@ -584,23 +665,26 @@ def render_unified_preview_html(
 
   .brand-card {{ background: var(--brand-surface); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-card); padding: var(--brand-card-padding); box-shadow: var(--brand-shadow-card), var(--brand-surface-highlight); }}
   .brand-card.selected, .eco-card.selected {{ border-color: var(--brand-primary); }}
-  .landing-stage {{ position: relative; background: var(--brand-glow-radial), var(--brand-gradient-hero), var(--brand-bg); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-card); overflow: hidden; box-shadow: var(--brand-shadow-card); margin: 0 auto; transition: max-width var(--brand-motion-reveal) var(--brand-ease-primary); }}
+  .landing-stage {{ position: relative; background: var(--brand-bg); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-card); overflow: hidden; box-shadow: var(--brand-shadow-card); margin: 0 auto; transition: max-width var(--brand-motion-reveal) var(--brand-ease-primary); }}
+  .landing-stage-bg {{ position: absolute; inset: -18%; pointer-events: none; z-index: 0; background: var(--brand-glow-radial), var(--brand-gradient-hero); will-change: transform; animation: bgDrift 18s ease-in-out infinite alternate; }}
+  @keyframes bgDrift {{ 0% {{ transform: translate3d(-2%, -2%, 0) scale(1); }} 50% {{ transform: translate3d(2%, 1.5%, 0) scale(1.04); }} 100% {{ transform: translate3d(-1%, 2.5%, 0) scale(1.02); }} }}
+  body.bg-static .landing-stage-bg {{ animation: none !important; transform: none !important; }}
   .landing-stage::before {{ content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0.022; mix-blend-mode: overlay; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }}
-  .landing-stage > * {{ position: relative; z-index: 2; }}
+  .landing-stage > *:not(.landing-stage-bg) {{ position: relative; z-index: 2; }}
   .landing-stage.is-mobile {{ max-width: 390px; }}
   .lp-wrap {{ max-width: var(--brand-container-max); margin: 0 auto; padding: 0 24px; }}
   .lp-header {{ display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 16px 24px; border-bottom: 1px solid var(--brand-border); background: color-mix(in oklch, var(--brand-surface) 72%, transparent); }}
   .lp-brand {{ display: flex; align-items: center; gap: 12px; color: var(--brand-text); min-width: 0; }}
-  .lp-brand-title {{ font-family: var(--font-display); font-weight: var(--display-weight); letter-spacing: var(--display-tracking); font-size: 22px; color: var(--brand-text); line-height: 1.05; }}
-  .lp-brand-svg svg {{ height: 26px; width: auto; max-width: 180px; display: block; }}
+  .lp-brand-title {{ font-family: var(--font-display); font-weight: var(--display-weight); letter-spacing: var(--display-tracking); font-size: var(--lp-logo-size, 22px); color: var(--brand-text); line-height: 1.05; overflow-wrap: anywhere; }}
+  .lp-brand-svg svg {{ height: calc(var(--lp-logo-size, 22px) * 1.18); width: auto; max-width: 190px; display: block; }}
   .lp-brand-svg svg, .lp-brand-svg svg * {{ fill: var(--brand-text) !important; }}
-  .lp-brand-svg img {{ filter: url(#chromaTintText); }}
+  .lp-brand-svg img {{ height: calc(var(--lp-logo-size, 22px) * 1.18) !important; filter: url(#chromaTintText); }}
   .lp-nav {{ display: flex; gap: 18px; align-items: center; }}
   .lp-nav a {{ color: var(--brand-muted); text-decoration: none; font-size: 13px; font-weight: 600; }}
   .landing-stage.is-mobile .lp-nav {{ display: none; }}
 
-  /* Symbol & Monogram 6 Styles (100% Live Chroma-Reactive) */
-  .sym-badge {{ width: 42px; height: 42px; display: inline-flex; align-items: center; justify-content: center; font-family: var(--font-display); font-weight: 700; font-size: 16px; color: var(--brand-primary); flex-shrink: 0; transition: color var(--brand-motion-hover) var(--brand-ease-primary), border-color var(--brand-motion-hover) var(--brand-ease-primary), background var(--brand-motion-hover) var(--brand-ease-primary); }}
+  /* Symbol & Monogram 6 Styles (100% Live Chroma-Reactive + Scalable Icon Size) */
+  .sym-badge {{ width: var(--lp-icon-size, 42px); height: var(--lp-icon-size, 42px); display: inline-flex; align-items: center; justify-content: center; font-family: var(--font-display); font-weight: 700; font-size: calc(var(--lp-icon-size, 42px) * 0.38); color: var(--brand-primary); flex-shrink: 0; transition: color var(--brand-motion-hover) var(--brand-ease-primary), border-color var(--brand-motion-hover) var(--brand-ease-primary), background var(--brand-motion-hover) var(--brand-ease-primary); }}
   .sym-badge svg {{ width: 72%; height: 72%; display: block; }}
   .sym-badge svg, .sym-badge svg * {{ fill: currentColor !important; stroke: none; }}
   .sym-badge img {{ width: 76%; height: 76%; object-fit: contain; display: block; filter: url(#chromaTintPrimary); }}
@@ -653,9 +737,28 @@ def render_unified_preview_html(
   html[data-layout-archetype="swiss_manifesto_stack"] .lp-hero-grid {{ grid-template-columns: 1fr; }}
   html[data-layout-archetype="swiss_manifesto_stack"] .asym-grid {{ grid-template-columns: 1fr; }}
   html[data-layout-archetype="swiss_manifesto_stack"] .method-box {{ grid-template-columns: 1fr; }}
-  .landing-stage.is-mobile .lp-hero-grid {{ grid-template-columns: 1fr !important; text-align: left; }}
-  .landing-stage.is-mobile .lp-hero-copy {{ order: 1 !important; align-items: flex-start; }}
-  .landing-stage.is-mobile .lp-proof-card {{ order: 2 !important; }}
+
+  /* 6 Distinct Mobile Layouts + Custom Mobile Padding/Margin & Scale */
+  .landing-stage.is-mobile .lp-wrap {{ padding: 0 var(--lp-mobile-pad-x, 16px); }}
+  .landing-stage.is-mobile .lp-header {{ padding: 12px var(--lp-mobile-pad-x, 16px); flex-wrap: wrap; gap: 10px; }}
+  .landing-stage.is-mobile .lp-hero {{ padding: var(--lp-mobile-pad-y, 22px) 0; }}
+  .landing-stage.is-mobile .lp-pillars, .landing-stage.is-mobile .lp-method {{ padding: calc(var(--lp-mobile-pad-y, 22px) * 0.85) 0; }}
+  .landing-stage.is-mobile .lp-hero h1 {{ font-size: clamp(1.65rem, 6vw, 2.2rem); margin-bottom: 10px; }}
+  .landing-stage.is-mobile .lp-subtitle {{ font-size: 15px; margin-bottom: 14px; }}
+  .landing-stage.is-mobile .lp-hero-grid, .landing-stage.is-mobile .asym-grid, .landing-stage.is-mobile .method-box {{ grid-template-columns: 1fr; gap: 14px; }}
+  html[data-mobile-layout="hero_first_left"] .landing-stage.is-mobile .lp-hero-grid {{ text-align: left; }}
+  html[data-mobile-layout="hero_first_center"] .landing-stage.is-mobile .lp-hero-grid {{ text-align: center; justify-items: center; }}
+  html[data-mobile-layout="hero_first_center"] .landing-stage.is-mobile .lp-hero-copy {{ align-items: center; display: flex; flex-direction: column; }}
+  html[data-mobile-layout="hero_first_center"] .landing-stage.is-mobile .cta-row {{ width: 100%; justify-content: center; }}
+  html[data-mobile-layout="hero_first_center"] .landing-stage.is-mobile .cta-row .brand-btn {{ width: 100%; }}
+  html[data-mobile-layout="proof_first_top"] .landing-stage.is-mobile .lp-proof-card {{ order: -1; }}
+  html[data-mobile-layout="compact_above_fold"] .landing-stage.is-mobile .lp-hero {{ padding: max(12px, calc(var(--lp-mobile-pad-y, 22px) * 0.65)) 0; }}
+  html[data-mobile-layout="compact_above_fold"] .landing-stage.is-mobile .lp-proof-card {{ padding: 12px; }}
+  html[data-mobile-layout="header_centered_stack"] .landing-stage.is-mobile .lp-header {{ flex-direction: column; text-align: center; }}
+  html[data-mobile-layout="header_centered_stack"] .landing-stage.is-mobile .lp-brand {{ justify-content: center; }}
+  html[data-mobile-layout="header_centered_stack"] .landing-stage.is-mobile .lp-header .brand-btn {{ width: 100%; }}
+  html[data-mobile-layout="editorial_tight"] .landing-stage.is-mobile .asym-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }}
+  html[data-mobile-layout="editorial_tight"] .landing-stage.is-mobile .asym-stack {{ display: contents; }}
   .lp-hero h1 {{ font-size: clamp(2.1rem, 1.5rem + 2.4vw, 3.6rem); margin-bottom: 14px; }}
   .lp-hero h1 em {{ font-family: var(--font-accent); font-style: italic; color: var(--brand-accent); font-weight: 500; }}
   .lp-subtitle {{ font-size: 17px; color: var(--brand-text-body); margin-bottom: 22px; }}
@@ -706,10 +809,12 @@ def render_unified_preview_html(
   .json-pre {{ background: var(--brand-bg); border: 1px solid var(--brand-border); border-radius: var(--brand-radius-control); padding: 12px; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; max-height: 48vh; overflow: auto; color: var(--brand-text-body); }}
 
   @media (max-width: 768px) {{
+    .studio-bar {{ position: static; }}
     .lp-nav {{ display: none; }}
+    .lp-header {{ flex-wrap: wrap; gap: 10px; padding: 12px var(--lp-mobile-pad-x, 16px); }}
+    .lp-header .brand-btn {{ padding: 8px 14px; font-size: 13px; min-height: 38px; }}
     .lp-hero-grid, .asym-grid, .method-box, .kpi-row, .grid-cards {{ grid-template-columns: 1fr !important; text-align: left; }}
-    .lp-wrap {{ padding: 0 16px; }}
-    .lp-header {{ padding: 14px 16px; }}
+    .lp-wrap {{ padding: 0 var(--lp-mobile-pad-x, 16px); }}
   }}
   @supports (corner-shape: round) {{
     .brand-card, .surface-card, .eco-card, .landing-stage {{ corner-shape: var(--brand-corner-shape-card, squircle); }}
@@ -743,6 +848,7 @@ def render_unified_preview_html(
         <input id="monogramInput" class="ctrl ctrl-sm" type="text" maxlength="3" value="{html_lib.escape(copy['initials'])}" aria-label="Iniciales del monograma" title="Iniciales del monograma" />
         <button id="logoModeBtn" class="ctrl" type="button">Logo: Fuente Display</button>
         <button id="replayKineticBtn" class="ctrl" type="button" title="Recargar animación Kinetic">↻ Recargar Animación</button>
+        <button id="bgMotionToggleBtn" class="ctrl active" type="button" title="Fondo atmosférico vivo">Fondo Vivo: ON</button>
         <button id="loopToggleBtn" class="ctrl active" type="button">Loop: ON</button>
         <button id="themeToggleBtn" class="ctrl" type="button">Modo: DARK</button>
         <button id="viewportToggleBtn" class="ctrl" type="button">Vista: 1440px</button>
@@ -754,9 +860,17 @@ def render_unified_preview_html(
       <select id="ecoSelect" class="ctrl" aria-label="Chroma (6 mundos)">{eco_options}</select>
       <select id="fontEcoSelect" class="ctrl" aria-label="Fuentes (6 mundos)">{font_options}</select>
       <select id="dnaSelect" class="ctrl" aria-label="ADN Oráculo (6 variantes)">{dna_options}</select>
-      <select id="layoutSelect" class="ctrl" aria-label="Disposición de Landing (6)">{layout_options}</select>
+      <select id="layoutSelect" class="ctrl" aria-label="Disposición Desktop (6)">{layout_options}</select>
+      <select id="mobileLayoutSelect" class="ctrl" aria-label="Disposición Mobile (6)">{mobile_layout_options}</select>
+      <select id="gradientSelect" class="ctrl" aria-label="Fondo Vivo (6)">{gradient_options}</select>
       <select id="symbolSelect" class="ctrl" aria-label="Símbolo (6 estilos)">{sym_options}</select>
       <select id="kineticSelect" class="ctrl" aria-label="Kinetic (6 presets)">{kin_options}</select>
+    </div>
+    <div class="studio-row">
+      <label class="range-lbl">Pad Y Mobile: <input id="mobilePadYInput" type="range" min="10" max="64" step="2" value="22" /> <strong id="mobilePadYVal">22px</strong></label>
+      <label class="range-lbl">Pad X Mobile: <input id="mobilePadXInput" type="range" min="10" max="28" step="2" value="16" /> <strong id="mobilePadXVal">16px</strong></label>
+      <label class="range-lbl">Logo: <input id="logoSizeInput" type="range" min="16" max="44" step="1" value="22" /> <strong id="logoSizeVal">22px</strong></label>
+      <label class="range-lbl">Ícono: <input id="iconSizeInput" type="range" min="28" max="68" step="2" value="42" /> <strong id="iconSizeVal">42px</strong></label>
     </div>
   </div>
 </header>
@@ -773,6 +887,7 @@ def render_unified_preview_html(
 
 <section class="view-panel is-active" id="panel-landing" data-panel="landing">
   <div class="landing-stage is-playing" id="landingStage">
+    <div class="landing-stage-bg" aria-hidden="true"></div>
     <header class="lp-header">
       <div class="lp-brand">
         <div class="kinetic-staggered_precision is-playing" id="lpKineticWrap"><div class="sym-badge sym-style-circle_seal k-mark" id="lpSymbolBadge"></div></div>
@@ -884,10 +999,17 @@ const STATE = {{
   fontEcoId: STUDIO.selectedFontEco,
   dnaId: STUDIO.selectedDna,
   layoutArchetype: STUDIO.selectedLayout || 'asymmetric_editorial_7_5',
+  mobileLayout: STUDIO.selectedMobileLayout || 'compact_above_fold',
+  gradPreset: STUDIO.selectedGrad || 'aurora_mesh',
+  bgAnimated: true,
   symbolStyle: STUDIO.selectedSymbolStyle,
   kineticPreset: STUDIO.selectedKinetic,
   kineticDelayMs: STUDIO.kineticDelayMs ?? 450,
   kineticDurationMs: STUDIO.kineticDurationMs ?? 1400,
+  mobilePadY: STUDIO.mobilePadY ?? 22,
+  mobilePadX: STUDIO.mobilePadX ?? 16,
+  logoSizePx: STUDIO.logoSizePx ?? 22,
+  iconSizePx: STUDIO.iconSizePx ?? 42,
   mode: STUDIO.defaultMode || 'dark',
   logoSource: 'display_web',
   logoText: STUDIO.brandDisplay,
@@ -898,13 +1020,28 @@ const STATE = {{
 }};
 const ORIG_SVG = new Map();
 
+function buildGradientExpression(preset, isDark) {{
+  const gp = isDark ? 30 : 18;
+  const g2 = Math.round(gp * 0.72);
+  const g3 = Math.round(gp * 0.45);
+  const stop = (v, p, pos) => `color-mix(in oklch, ${{v}} ${{p}}%, transparent) ${{pos}}`;
+  const glow = (v, p, anc, shp='ellipse 115% 75%') =>
+    `radial-gradient(${{shp}} at ${{anc}}, ${{stop(v, p, '0%')}}, ${{stop(v, Math.round(p*0.74), '14%')}}, ${{stop(v, Math.round(p*0.48), '30%')}}, ${{stop(v, Math.round(p*0.24), '50%')}}, ${{stop(v, Math.round(p*0.08), '70%')}}, transparent 100%)`;
+  if (preset === 'volumetric_beam') return `${{glow('var(--brand-primary)', gp, '16% 6%')}}, ${{glow('var(--brand-accent)', g3, '88% 18%')}}`;
+  if (preset === 'solar_horizon') return `${{glow('var(--brand-accent)', gp, '50% 0%')}}, ${{glow('var(--brand-primary)', g2, '50% 42%')}}`;
+  if (preset === 'orbital_halo') return `${{glow('var(--brand-primary)', gp, '50% 24%', 'circle')}}, ${{glow('var(--brand-accent)', g2, '50% 24%', 'ellipse 120% 70%')}}`;
+  if (preset === 'prism_ribbon') return `${{glow('var(--brand-accent)', g2, '20% 18%')}}, ${{glow('var(--brand-primary)', gp, '80% 14%')}}, ${{glow('var(--brand-secondary)', g3, '50% 85%')}}`;
+  if (preset === 'obsidian_architect') return `${{glow('var(--brand-primary)', g2, '50% 0%')}}, ${{glow('var(--brand-accent)', Math.round(g3*0.8), '86% 90%')}}`;
+  return `${{glow('var(--brand-primary)', gp, '18% 12%')}}, ${{glow('var(--brand-accent)', g2, '84% 78%')}}`;
+}}
+
 function buildSelectionPayload() {{
   const eco = STUDIO.ecos[STATE.ecoId] || Object.values(STUDIO.ecos)[0];
   const fEco = STUDIO.fontEcos[STATE.fontEcoId] || Object.values(STUDIO.fontEcos)[0];
   const dna = STUDIO.dnaVariants[STATE.dnaId] || Object.values(STUDIO.dnaVariants)[0];
   const slugifyFont = s => '@fontsource-variable/' + String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   return {{
-    $schema: "orchesbrand-selection/v1",
+    $schema: "orchesbrand-selection/v2",
     brand: STUDIO.brand,
     vertical_slug: STUDIO.verticalSlug,
     chroma: {{ ecosystem_id: eco.id, ecosystem_name: eco.name, mode: STATE.mode }},
@@ -927,7 +1064,10 @@ function buildSelectionPayload() {{
       button_style: dna.corner_geometry.button_style,
       layout_archetype: STATE.layoutArchetype,
     }},
-    layout: {{ archetype: STATE.layoutArchetype }},
+    layout: {{ archetype: STATE.layoutArchetype, desktop_archetype: STATE.layoutArchetype, mobile_archetype: STATE.mobileLayout }},
+    mobile: {{ pad_y_px: STATE.mobilePadY, pad_x_px: STATE.mobilePadX }},
+    branding_scale: {{ logo_size_px: STATE.logoSizePx, icon_size_px: STATE.iconSizePx }},
+    gradient: {{ preset: STATE.gradPreset, animated: STATE.bgAnimated }},
     symbol: {{ style: STATE.symbolStyle, initials: STATE.monogramInitials }},
     kinetic: {{ preset: STATE.kineticPreset, loop: STATE.loopOn, delay_ms: STATE.kineticDelayMs, duration_ms: STATE.kineticDurationMs }},
   }};
@@ -974,6 +1114,8 @@ function applyStudioState(syncLayoutFromDna) {{
   const ly = dna.layout_and_spacing || {{}};
   if (syncLayoutFromDna && ly.layout_archetype) STATE.layoutArchetype = ly.layout_archetype;
   document.documentElement.setAttribute('data-layout-archetype', STATE.layoutArchetype || 'asymmetric_editorial_7_5');
+  document.documentElement.setAttribute('data-mobile-layout', STATE.mobileLayout || 'compact_above_fold');
+  document.documentElement.setAttribute('data-grad-preset', STATE.gradPreset || 'aurora_mesh');
   document.documentElement.setAttribute('data-button-style', cg.button_style || 'solid_bevel_glow');
   document.documentElement.style.setProperty('--brand-radius-card', cg.radius_card || '16px');
   document.documentElement.style.setProperty('--brand-radius-control', cg.radius_control || '10px');
@@ -984,10 +1126,14 @@ function applyStudioState(syncLayoutFromDna) {{
   document.documentElement.style.setProperty('--brand-card-padding', ly.card_padding || '1.5rem');
   document.documentElement.style.setProperty('--brand-gradient-hero', gr['hero_gradient_' + STATE.mode] || vars['--brand-gradient-hero']);
   document.documentElement.style.setProperty('--brand-gradient-cta', gr['cta_gradient_' + STATE.mode] || vars['--brand-gradient-cta']);
-  document.documentElement.style.setProperty('--brand-glow-radial', gr['glow_radial_' + STATE.mode] || vars['--brand-glow-radial']);
+  document.documentElement.style.setProperty('--brand-glow-radial', buildGradientExpression(STATE.gradPreset, STATE.mode === 'dark'));
   document.documentElement.style.setProperty('--brand-shadow-card', el['shadow_card_' + STATE.mode] || vars['--brand-shadow-card']);
   document.documentElement.style.setProperty('--kinetic-delay', `${{STATE.kineticDelayMs}}ms`);
   document.documentElement.style.setProperty('--kinetic-duration', `${{STATE.kineticDurationMs}}ms`);
+  document.documentElement.style.setProperty('--lp-mobile-pad-y', `${{STATE.mobilePadY}}px`);
+  document.documentElement.style.setProperty('--lp-mobile-pad-x', `${{STATE.mobilePadX}}px`);
+  document.documentElement.style.setProperty('--lp-logo-size', `${{STATE.logoSizePx}}px`);
+  document.documentElement.style.setProperty('--lp-icon-size', `${{STATE.iconSizePx}}px`);
 
   // Apply Typography live (including Header Brand Title!)
   const dispGen = ['source serif 4','literata','eb garamond','bodoni moda','spectral','bitter','brygada 1918'].includes(fEco.display_family.toLowerCase()) ? 'serif' : 'system-ui, sans-serif';
@@ -1039,7 +1185,8 @@ function applyStudioState(syncLayoutFromDna) {{
   // Sync selects & labels
   const s = (id, val) => {{ const e = document.getElementById(id); if (e && e.value !== val) e.value = val; }};
   s('ecoSelect', STATE.ecoId); s('fontEcoSelect', STATE.fontEcoId); s('dnaSelect', STATE.dnaId);
-  s('layoutSelect', STATE.layoutArchetype); s('symbolSelect', STATE.symbolStyle); s('kineticSelect', STATE.kineticPreset);
+  s('layoutSelect', STATE.layoutArchetype); s('mobileLayoutSelect', STATE.mobileLayout);
+  s('gradientSelect', STATE.gradPreset); s('symbolSelect', STATE.symbolStyle); s('kineticSelect', STATE.kineticPreset);
   const tb = document.getElementById('themeToggleBtn'); if (tb) tb.textContent = 'Modo: ' + STATE.mode.toUpperCase();
   const lb = document.getElementById('logoModeBtn'); if (lb) lb.textContent = STATE.logoSource === 'envato_svg' ? 'Logo: Envato SVG' : 'Logo: Fuente Display';
   const pill = document.getElementById('dnaSummaryPill'); if (pill) pill.textContent = `${{cg.corner_shape}} · ${{cg.button_style}} · ${{STATE.layoutArchetype}}`;
@@ -1071,6 +1218,22 @@ document.addEventListener('DOMContentLoaded', () => {{
   document.getElementById('fontEcoSelect')?.addEventListener('change', e => {{ STATE.fontEcoId = e.target.value; applyStudioState(false); }});
   document.getElementById('dnaSelect')?.addEventListener('change', e => {{ STATE.dnaId = e.target.value; applyStudioState(true); }});
   document.getElementById('layoutSelect')?.addEventListener('change', e => {{ STATE.layoutArchetype = e.target.value; applyStudioState(false); }});
+  document.getElementById('mobileLayoutSelect')?.addEventListener('change', e => {{ STATE.mobileLayout = e.target.value; applyStudioState(false); }});
+  document.getElementById('gradientSelect')?.addEventListener('change', e => {{ STATE.gradPreset = e.target.value; applyStudioState(false); }});
+  document.getElementById('bgMotionToggleBtn')?.addEventListener('click', () => {{
+    STATE.bgAnimated = !document.body.classList.toggle('bg-static');
+    const b = document.getElementById('bgMotionToggleBtn');
+    if (b) {{ b.textContent = STATE.bgAnimated ? 'Fondo Vivo: ON' : 'Fondo Vivo: OFF'; b.classList.toggle('active', STATE.bgAnimated); }}
+  }});
+  const bindRange = (id, lblId, key) => document.getElementById(id)?.addEventListener('input', e => {{
+    STATE[key] = parseInt(e.target.value || '16', 10);
+    const l = document.getElementById(lblId); if (l) l.textContent = `${{STATE[key]}}px`;
+    applyStudioState(false);
+  }});
+  bindRange('mobilePadYInput', 'mobilePadYVal', 'mobilePadY');
+  bindRange('mobilePadXInput', 'mobilePadXVal', 'mobilePadX');
+  bindRange('logoSizeInput', 'logoSizeVal', 'logoSizePx');
+  bindRange('iconSizeInput', 'iconSizeVal', 'iconSizePx');
   document.getElementById('symbolSelect')?.addEventListener('change', e => {{ STATE.symbolStyle = e.target.value; applyStudioState(false); }});
   document.getElementById('kineticSelect')?.addEventListener('change', e => {{ STATE.kineticPreset = e.target.value; applyStudioState(false); replayKineticAnimations(); }});
   document.getElementById('replayKineticBtn')?.addEventListener('click', replayKineticAnimations);
@@ -1254,10 +1417,20 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('ecoSelect').dispatchEvent(new Event('change'));
     document.getElementById('fontEcoSelect').value = 'eco-2';
     document.getElementById('fontEcoSelect').dispatchEvent(new Event('change'));
-    document.getElementById('dnaSelect').value = 'dna_2_round_luminous';
+    document.getElementById('dnaSelect').value = 'dna_2_venus_magnet';
     document.getElementById('dnaSelect').dispatchEvent(new Event('change'));
     document.getElementById('layoutSelect').value = 'bento_modular_3x2';
     document.getElementById('layoutSelect').dispatchEvent(new Event('change'));
+    document.getElementById('mobileLayoutSelect').value = 'proof_first_top';
+    document.getElementById('mobileLayoutSelect').dispatchEvent(new Event('change'));
+    document.getElementById('gradientSelect').value = 'prism_ribbon';
+    document.getElementById('gradientSelect').dispatchEvent(new Event('change'));
+    document.getElementById('mobilePadYInput').value = '16';
+    document.getElementById('mobilePadYInput').dispatchEvent(new Event('input'));
+    document.getElementById('logoSizeInput').value = '28';
+    document.getElementById('logoSizeInput').dispatchEvent(new Event('input'));
+    document.getElementById('iconSizeInput').value = '50';
+    document.getElementById('iconSizeInput').dispatchEvent(new Event('input'));
     document.getElementById('symbolSelect').value = 'squircle_badge';
     document.getElementById('symbolSelect').dispatchEvent(new Event('change'));
     document.getElementById('kineticSelect').value = 'orbital_float';
@@ -1296,8 +1469,13 @@ window.addEventListener('DOMContentLoaded', () => {
             assert e2e["exported"]["chroma"]["ecosystem_id"] == "eco_2"
             assert e2e["exported"]["chroma"]["mode"] == "dark"
             assert e2e["exported"]["typography"]["ecosystem_id"] == "eco-2"
-            assert e2e["exported"]["morphology"]["dna_variant_id"] == "dna_2_round_luminous"
-            assert e2e["exported"]["layout"]["archetype"] == "bento_modular_3x2"
+            assert e2e["exported"]["morphology"]["dna_variant_id"] == "dna_2_venus_magnet"
+            assert e2e["exported"]["layout"]["desktop_archetype"] == "bento_modular_3x2"
+            assert e2e["exported"]["layout"]["mobile_archetype"] == "proof_first_top"
+            assert e2e["exported"]["mobile"]["pad_y_px"] == 16
+            assert e2e["exported"]["branding_scale"]["logo_size_px"] == 28
+            assert e2e["exported"]["branding_scale"]["icon_size_px"] == 50
+            assert e2e["exported"]["gradient"]["preset"] == "prism_ribbon"
             assert e2e["exported"]["symbol"]["style"] == "squircle_badge"
             assert e2e["exported"]["symbol"]["initials"] == "AU"
             assert e2e["exported"]["kinetic"]["preset"] == "orbital_float"
@@ -1318,6 +1496,7 @@ def main() -> int:
     parser.add_argument("--symbol-manifest", type=Path, default=None)
     parser.add_argument("--brandbook", type=Path, default=None)
     parser.add_argument("--vertical-json", type=Path, default=None)
+    parser.add_argument("--brief", type=Path, default=None)
     parser.add_argument("--brand", default="")
     parser.add_argument("--title", default="")
     parser.add_argument("--output", "-o", type=Path, default=Path("./preview.html"))
@@ -1341,6 +1520,7 @@ def main() -> int:
     sm = _load(args.symbol_manifest)
     bb = _load(args.brandbook)
     vd = _load(args.vertical_json)
+    brief_txt = args.brief.read_text(encoding="utf-8", errors="replace") if (args.brief and args.brief.is_file()) else ""
     if cm and args.brand and not cm.get("brand"):
         cm["brand"] = args.brand
 
@@ -1350,6 +1530,7 @@ def main() -> int:
     html_out = render_unified_preview_html(
         chroma_manifest=cm, font_manifest=fm, envato_items=ev, brandbook=bb,
         vertical_data=vd, symbol_manifest=sm, output_dir=out_p.parent, previews_dir=prev_dir, title=args.title,
+        brief_text=brief_txt,
     )
     out_p.write_text(html_out, encoding="utf-8")
     print(f"✅ Unified PB19 preview written to {out_p}")

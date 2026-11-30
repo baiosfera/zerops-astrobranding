@@ -16,6 +16,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 import base64
+import concurrent.futures
 import hashlib
 import html as html_lib
 import json
@@ -37,7 +38,7 @@ from oraculo_morphology import (  # noqa: E402
 )
 
 
-ENGINE_VERSION = "8.1"
+ENGINE_VERSION = "9.0"
 
 
 def _extract_uuid(url: str) -> str:
@@ -117,6 +118,26 @@ GOOGLE_FONTS_CATALOG: Dict[str, Dict[str, Any]] = {
     "bitter": {"family": "Bitter", "fontsource_pkg": "@fontsource-variable/bitter", "url": "https://fonts.google.com/specimen/Bitter", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Bitter:ital,wght@0,200..800;1,200..800&display=swap", "variable_axes": "ital,wght@0..1,200..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "98.8%", "ascent": "94.0%", "descent": "24.0%", "line_gap": "0%"}},
     "piazzolla": {"family": "Piazzolla", "fontsource_pkg": "@fontsource-variable/piazzolla", "url": "https://fonts.google.com/specimen/Piazzolla", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Piazzolla:ital,opsz,wght@0,8..30,300..800;1,8..30,300..800&display=swap", "variable_axes": "ital,opsz,wght@0..1,8..30,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "98.5%", "ascent": "93.0%", "descent": "24.0%", "line_gap": "0%"}},
     "brygada_1918": {"family": "Brygada 1918", "fontsource_pkg": "@fontsource-variable/brygada-1918", "url": "https://fonts.google.com/specimen/Brygada+1918", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Brygada+1918:ital,wght@0,400..700;1,400..700&display=swap", "variable_axes": "ital,wght@0..1,400..700", "weights": ["400", "500", "600", "700"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "98.4%", "ascent": "93.2%", "descent": "24.0%", "line_gap": "0%"}},
+    "cormorant_garamond": {"family": "Cormorant Garamond", "fontsource_pkg": "@fontsource-variable/cormorant-garamond", "url": "https://fonts.google.com/specimen/Cormorant+Garamond", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400..700;1,400..700&display=swap", "variable_axes": "ital,wght@0..1,400..700", "weights": ["400", "500", "600", "700"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "97.0%", "ascent": "93.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "fraunces": {"family": "Fraunces", "fontsource_pkg": "@fontsource-variable/fraunces", "url": "https://fonts.google.com/specimen/Fraunces", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..800;1,9..144,300..800&display=swap", "variable_axes": "ital,opsz,wght@0..1,9..144,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "101.0%", "ascent": "94.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "newsreader": {"family": "Newsreader", "fontsource_pkg": "@fontsource-variable/newsreader", "url": "https://fonts.google.com/specimen/Newsreader", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..800;1,6..72,300..800&display=swap", "variable_axes": "ital,opsz,wght@0..1,6..72,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "98.2%", "ascent": "93.5%", "descent": "24.0%", "line_gap": "0%"}},
+    "instrument_serif": {"family": "Instrument Serif", "fontsource_pkg": "@fontsource/instrument-serif", "url": "https://fonts.google.com/specimen/Instrument+Serif", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&display=swap", "variable_axes": "ital@0;1", "weights": ["400"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "96.5%", "ascent": "92.5%", "descent": "24.0%", "line_gap": "0%"}},
+    "dm_serif_display": {"family": "DM Serif Display", "fontsource_pkg": "@fontsource/dm-serif-display", "url": "https://fonts.google.com/specimen/DM+Serif+Display", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&display=swap", "variable_axes": "ital@0;1", "weights": ["400"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "99.5%", "ascent": "94.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "playfair_display": {"family": "Playfair Display", "fontsource_pkg": "@fontsource-variable/playfair-display", "url": "https://fonts.google.com/specimen/Playfair+Display", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..800;1,400..800&display=swap", "variable_axes": "ital,wght@0..1,400..800", "weights": ["400", "500", "600", "700", "800"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "99.0%", "ascent": "94.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "cinzel": {"family": "Cinzel", "fontsource_pkg": "@fontsource-variable/cinzel", "url": "https://fonts.google.com/specimen/Cinzel", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Cinzel:wght@400..800&display=swap", "variable_axes": "wght@400..800", "weights": ["400", "500", "600", "700", "800"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "101.5%", "ascent": "94.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "marcellus": {"family": "Marcellus", "fontsource_pkg": "@fontsource/marcellus", "url": "https://fonts.google.com/specimen/Marcellus", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Marcellus&display=swap", "variable_axes": "wght@400", "weights": ["400"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "98.5%", "ascent": "93.5%", "descent": "24.0%", "line_gap": "0%"}},
+    "prata": {"family": "Prata", "fontsource_pkg": "@fontsource/prata", "url": "https://fonts.google.com/specimen/Prata", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Prata&display=swap", "variable_axes": "wght@400", "weights": ["400"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "100.2%", "ascent": "94.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "italiana": {"family": "Italiana", "fontsource_pkg": "@fontsource/italiana", "url": "https://fonts.google.com/specimen/Italiana", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Italiana&display=swap", "variable_axes": "wght@400", "weights": ["400"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "97.5%", "ascent": "93.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "libre_caslon_display": {"family": "Libre Caslon Display", "fontsource_pkg": "@fontsource/libre-caslon-display", "url": "https://fonts.google.com/specimen/Libre+Caslon+Display", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&display=swap", "variable_axes": "wght@400", "weights": ["400"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "99.0%", "ascent": "94.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "crimson_pro": {"family": "Crimson Pro", "fontsource_pkg": "@fontsource-variable/crimson-pro", "url": "https://fonts.google.com/specimen/Crimson+Pro", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,300..800;1,300..800&display=swap", "variable_axes": "ital,wght@0..1,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "98.0%", "ascent": "93.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "lora": {"family": "Lora", "fontsource_pkg": "@fontsource-variable/lora", "url": "https://fonts.google.com/specimen/Lora", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&display=swap", "variable_axes": "ital,wght@0..1,400..700", "weights": ["400", "500", "600", "700"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "99.0%", "ascent": "94.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "vollkorn": {"family": "Vollkorn", "fontsource_pkg": "@fontsource-variable/vollkorn", "url": "https://fonts.google.com/specimen/Vollkorn", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Vollkorn:ital,wght@0,400..800;1,400..800&display=swap", "variable_axes": "ital,wght@0..1,400..800", "weights": ["400", "500", "600", "700", "800"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "99.2%", "ascent": "94.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "alegreya": {"family": "Alegreya", "fontsource_pkg": "@fontsource-variable/alegreya", "url": "https://fonts.google.com/specimen/Alegreya", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400..800;1,400..800&display=swap", "variable_axes": "ital,wght@0..1,400..800", "weights": ["400", "500", "600", "700", "800"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "98.0%", "ascent": "93.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "philosopher": {"family": "Philosopher", "fontsource_pkg": "@fontsource/philosopher", "url": "https://fonts.google.com/specimen/Philosopher", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Philosopher:ital,wght@0,400;0,700;1,400;1,700&display=swap", "variable_axes": "ital,wght@0..1,400..700", "weights": ["400", "700"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "98.5%", "ascent": "93.5%", "descent": "24.0%", "line_gap": "0%"}},
+    "yeseva_one": {"family": "Yeseva One", "fontsource_pkg": "@fontsource/yeseva-one", "url": "https://fonts.google.com/specimen/Yeseva+One", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Yeseva+One&display=swap", "variable_axes": "wght@400", "weights": ["400"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "101.0%", "ascent": "94.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "cardo": {"family": "Cardo", "fontsource_pkg": "@fontsource/cardo", "url": "https://fonts.google.com/specimen/Cardo", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Cardo:ital,wght@0,400;0,700;1,400&display=swap", "variable_axes": "ital,wght@0..1,400..700", "weights": ["400", "700"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "97.5%", "ascent": "93.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "gilda_display": {"family": "Gilda Display", "fontsource_pkg": "@fontsource/gilda-display", "url": "https://fonts.google.com/specimen/Gilda+Display", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Gilda+Display&display=swap", "variable_axes": "wght@400", "weights": ["400"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "98.2%", "ascent": "93.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "ibm_plex_serif": {"family": "IBM Plex Serif", "fontsource_pkg": "@fontsource/ibm-plex-serif", "url": "https://fonts.google.com/specimen/IBM+Plex+Serif", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap", "variable_axes": "ital,wght@0..1,400..700", "weights": ["400", "500", "600", "700"], "category": "serif", "cls": {"fallback": "Times New Roman", "size_adjust": "99.5%", "ascent": "94.0%", "descent": "24.0%", "line_gap": "0%"}},
     # Humanist, Editorial & Swiss Grotesque Sans (Body / UI)
     "hanken_grotesk": {"family": "Hanken Grotesk", "fontsource_pkg": "@fontsource-variable/hanken-grotesk", "url": "https://fonts.google.com/specimen/Hanken+Grotesk", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..800;1,300..800&display=swap", "variable_axes": "ital,wght@0..1,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.5%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
     "albert_sans": {"family": "Albert Sans", "fontsource_pkg": "@fontsource-variable/albert-sans", "url": "https://fonts.google.com/specimen/Albert+Sans", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Albert+Sans:ital,wght@0,200..800;1,200..800&display=swap", "variable_axes": "ital,wght@0..1,200..800", "weights": ["200", "300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "99.0%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
@@ -135,6 +156,25 @@ GOOGLE_FONTS_CATALOG: Dict[str, Dict[str, Any]] = {
     "sora": {"family": "Sora", "fontsource_pkg": "@fontsource-variable/sora", "url": "https://fonts.google.com/specimen/Sora", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Sora:wght@300..800&display=swap", "variable_axes": "wght@300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "99.4%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
     "unbounded": {"family": "Unbounded", "fontsource_pkg": "@fontsource-variable/unbounded", "url": "https://fonts.google.com/specimen/Unbounded", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Unbounded:wght@300..800&display=swap", "variable_axes": "wght@300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "104.0%", "ascent": "95.0%", "descent": "24.0%", "line_gap": "0%"}},
     "host_grotesk": {"family": "Host Grotesk", "fontsource_pkg": "@fontsource-variable/host-grotesk", "url": "https://fonts.google.com/specimen/Host+Grotesk", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Host+Grotesk:ital,wght@0,300..800;1,300..800&display=swap", "variable_axes": "ital,wght@0..1,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.6%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "syne": {"family": "Syne", "fontsource_pkg": "@fontsource-variable/syne", "url": "https://fonts.google.com/specimen/Syne", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Syne:wght@400..800&display=swap", "variable_axes": "wght@400..800", "weights": ["400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "102.0%", "ascent": "94.5%", "descent": "24.0%", "line_gap": "0%"}},
+    "jost": {"family": "Jost", "fontsource_pkg": "@fontsource-variable/jost", "url": "https://fonts.google.com/specimen/Jost", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Jost:ital,wght@0,300..800;1,300..800&display=swap", "variable_axes": "ital,wght@0..1,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.0%", "ascent": "93.5%", "descent": "23.5%", "line_gap": "0%"}},
+    "tenor_sans": {"family": "Tenor Sans", "fontsource_pkg": "@fontsource/tenor-sans", "url": "https://fonts.google.com/specimen/Tenor+Sans", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Tenor+Sans&display=swap", "variable_axes": "wght@400", "weights": ["400"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.5%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "raleway": {"family": "Raleway", "fontsource_pkg": "@fontsource-variable/raleway", "url": "https://fonts.google.com/specimen/Raleway", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Raleway:ital,wght@0,300..800;1,300..800&display=swap", "variable_axes": "ital,wght@0..1,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.5%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "epilogue": {"family": "Epilogue", "fontsource_pkg": "@fontsource-variable/epilogue", "url": "https://fonts.google.com/specimen/Epilogue", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Epilogue:ital,wght@0,300..800;1,300..800&display=swap", "variable_axes": "ital,wght@0..1,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "99.0%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "urbanist": {"family": "Urbanist", "fontsource_pkg": "@fontsource-variable/urbanist", "url": "https://fonts.google.com/specimen/Urbanist", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Urbanist:ital,wght@0,300..800;1,300..800&display=swap", "variable_axes": "ital,wght@0..1,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.0%", "ascent": "93.5%", "descent": "23.5%", "line_gap": "0%"}},
+    "geologica": {"family": "Geologica", "fontsource_pkg": "@fontsource-variable/geologica", "url": "https://fonts.google.com/specimen/Geologica", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Geologica:wght@300..800&display=swap", "variable_axes": "wght@300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "99.0%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "commissioner": {"family": "Commissioner", "fontsource_pkg": "@fontsource-variable/commissioner", "url": "https://fonts.google.com/specimen/Commissioner", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Commissioner:wght@300..800&display=swap", "variable_axes": "wght@300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.8%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "ibm_plex_sans": {"family": "IBM Plex Sans", "fontsource_pkg": "@fontsource/ibm-plex-sans", "url": "https://fonts.google.com/specimen/IBM+Plex+Sans", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap", "variable_axes": "ital,wght@0..1,300..700", "weights": ["300", "400", "500", "600", "700"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.5%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "karla": {"family": "Karla", "fontsource_pkg": "@fontsource-variable/karla", "url": "https://fonts.google.com/specimen/Karla", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Karla:ital,wght@0,300..800;1,300..800&display=swap", "variable_axes": "ital,wght@0..1,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.0%", "ascent": "93.5%", "descent": "23.5%", "line_gap": "0%"}},
+    "chivo": {"family": "Chivo", "fontsource_pkg": "@fontsource-variable/chivo", "url": "https://fonts.google.com/specimen/Chivo", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Chivo:ital,wght@0,300..800;1,300..800&display=swap", "variable_axes": "ital,wght@0..1,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.8%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "lexend": {"family": "Lexend", "fontsource_pkg": "@fontsource-variable/lexend", "url": "https://fonts.google.com/specimen/Lexend", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Lexend:wght@300..800&display=swap", "variable_axes": "wght@300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "100.5%", "ascent": "94.5%", "descent": "23.5%", "line_gap": "0%"}},
+    "mulish": {"family": "Mulish", "fontsource_pkg": "@fontsource-variable/mulish", "url": "https://fonts.google.com/specimen/Mulish", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Mulish:ital,wght@0,300..800;1,300..800&display=swap", "variable_axes": "ital,wght@0..1,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.5%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "oswald": {"family": "Oswald", "fontsource_pkg": "@fontsource-variable/oswald", "url": "https://fonts.google.com/specimen/Oswald", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Oswald:wght@300..700&display=swap", "variable_axes": "wght@300..700", "weights": ["300", "400", "500", "600", "700"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "92.0%", "ascent": "93.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "antonio": {"family": "Antonio", "fontsource_pkg": "@fontsource-variable/antonio", "url": "https://fonts.google.com/specimen/Antonio", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Antonio:wght@300..700&display=swap", "variable_axes": "wght@300..700", "weights": ["300", "400", "500", "600", "700"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "91.5%", "ascent": "93.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "chakra_petch": {"family": "Chakra Petch", "fontsource_pkg": "@fontsource/chakra-petch", "url": "https://fonts.google.com/specimen/Chakra+Petch", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap", "variable_axes": "ital,wght@0..1,400..700", "weights": ["400", "500", "600", "700"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "99.0%", "ascent": "94.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "krona_one": {"family": "Krona One", "fontsource_pkg": "@fontsource/krona-one", "url": "https://fonts.google.com/specimen/Krona+One", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Krona+One&display=swap", "variable_axes": "wght@400", "weights": ["400"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "106.0%", "ascent": "95.0%", "descent": "24.0%", "line_gap": "0%"}},
+    "alegreya_sans": {"family": "Alegreya Sans", "fontsource_pkg": "@fontsource/alegreya-sans", "url": "https://fonts.google.com/specimen/Alegreya+Sans", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,300;0,400;0,500;0,700;1,400&display=swap", "variable_axes": "ital,wght@0..1,300..700", "weights": ["300", "400", "500", "700"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "97.5%", "ascent": "93.0%", "descent": "23.5%", "line_gap": "0%"}},
+    "cabin": {"family": "Cabin", "fontsource_pkg": "@fontsource-variable/cabin", "url": "https://fonts.google.com/specimen/Cabin", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Cabin:ital,wght@0,400..700;1,400..700&display=swap", "variable_axes": "ital,wght@0..1,400..700", "weights": ["400", "500", "600", "700"], "category": "sans", "cls": {"fallback": "Arial", "size_adjust": "98.0%", "ascent": "93.5%", "descent": "23.5%", "line_gap": "0%"}},
     # Conditional Technical Monospace (only numbers/data tables/tech specs)
     "jetbrains_mono": {"family": "JetBrains Mono", "fontsource_pkg": "@fontsource-variable/jetbrains-mono", "url": "https://fonts.google.com/specimen/JetBrains+Mono", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300..800;1,300..800&display=swap", "variable_axes": "ital,wght@0..1,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "mono", "cls": {"fallback": "Courier New", "size_adjust": "96.0%", "ascent": "93.0%", "descent": "24.0%", "line_gap": "0%"}},
     "martian_mono": {"family": "Martian Mono", "fontsource_pkg": "@fontsource-variable/martian-mono", "url": "https://fonts.google.com/specimen/Martian+Mono", "google_fonts_v2_url": "https://fonts.googleapis.com/css2?family=Martian+Mono:wdth,wght@75..112.5,300..800&display=swap", "variable_axes": "wdth,wght@75..112.5,300..800", "weights": ["300", "400", "500", "600", "700", "800"], "category": "mono", "cls": {"fallback": "Courier New", "size_adjust": "94.5%", "ascent": "92.0%", "descent": "24.0%", "line_gap": "0%"}},
@@ -270,7 +310,20 @@ def _resolve_web_font(name_or_key: str, default_key: str = "hanken_grotesk") -> 
             return v
     if raw.lower() in BANNED_OVERUSED_FAMILIES:
         return GOOGLE_FONTS_CATALOG[default_key]
-    return GOOGLE_FONTS_CATALOG[default_key]
+    # Open-world dynamic Fontsource / Google Fonts v2 entry for any custom non-banned family
+    pkg_slug = re.sub(r"[^a-z0-9]+", "-", raw.lower()).strip("-")
+    q_name = urllib.parse.quote_plus(raw)
+    is_serif = any(k in raw.lower() for k in ("serif", "garamond", "bodoni", "caslon", "didot", "baskerville", "times", "lora", "merriweather", "crimson", "playfair", "cinzel", "prata"))
+    return {
+        "family": raw,
+        "fontsource_pkg": f"@fontsource-variable/{pkg_slug}",
+        "url": f"https://fonts.google.com/specimen/{q_name}",
+        "google_fonts_v2_url": f"https://fonts.googleapis.com/css2?family={q_name}:wght@400..700&display=swap",
+        "variable_axes": "wght@400..700",
+        "weights": ["400", "500", "600", "700"],
+        "category": "serif" if is_serif else "sans",
+        "cls": {"fallback": "Times New Roman" if is_serif else "Arial", "size_adjust": "98.5%", "ascent": "93.8%", "descent": "23.8%", "line_gap": "0%"},
+    }
 
 
 class FontgenEngine:
@@ -499,7 +552,7 @@ class FontgenEngine:
     ) -> Optional[Dict[str, Any]]:
         if not self.use_live_search:
             return None
-        sorts = ["popular", "latest"] if self.sort_mode == "hybrid" else [self.sort_mode]
+        sorts = ["popular"] if self.sort_mode in ("hybrid", "popular") else [self.sort_mode]
         raw_pool: List[Dict[str, Any]] = []
         term_slug = elements_term.strip().replace(" ", "+")
         for s in sorts:
@@ -530,10 +583,9 @@ class FontgenEngine:
         verified: List[Dict[str, Any]] = []
         start_idx = (self.seed + seed_offset) % max(1, min(len(scored), 5))
         rotated = scored[start_idx:] + scored[:start_idx]
-        for sc, item in rotated[:14]:
-            if not self._is_previewable_uuid(item["uuid"]):
-                continue
-            verified.append({"score": sc, **item})
+        for sc, item in rotated[:10]:
+            if item.get("has_svg") or not self.verify_svg_preview or self._is_previewable_uuid(item["uuid"]):
+                verified.append({"score": sc, **item})
             if len(verified) >= 5:
                 break
         if not verified:
@@ -777,54 +829,121 @@ class FontgenEngine:
             nak_craft = "humanist_editorial"
             orac_label = ""
 
-        extra_3 = [
+        # Intrinsic chart + vertical copy fingerprint (zero reliance on external ZCPs)
+        chart_fp_str = "|".join([
+            self.brand_upper,
+            str(params.get("sun_sign") or ""),
+            str(params.get("mc_sign") or ""),
+            str(params.get("sidereal_mc_sign") or ""),
+            str(nak),
+            str(dm),
+            str(shadbala),
+            str(dom_el),
+            str(params.get("vertical_slug") or ""),
+            str(params.get("vertical_display_name") or ""),
+        ])
+        chart_fp = int(hashlib.sha256(chart_fp_str.encode("utf-8")).hexdigest()[:8], 16)
+        eff_seed = self.seed + (chart_fp % 37)
+
+        specs = [
+            ("eco-1", "Joyería Editorial & Precisión", "architectural serif", "serif", "serif", "commune_inktrap_serif", "swiss grotesk", "sans-serif", "display", "xenon_nue",
+             ["cormorant_garamond", "eb_garamond", "playfair_display", "source_serif_4", "bodoni_moda", "prata", "marcellus", "gilda_display"],
+             ["hanken_grotesk", "jost", "tenor_sans", "albert_sans", "onest", "ibm_plex_sans"]),
+            ("eco-2", "Geometría Inktrap & Sistemas", "inktrap sans", "sans-serif", "sans", "elvon_grotesk", "modern sans", "sans-serif", "display", "grift_sans",
+             ["bricolage_grotesque", "syne", "host_grotesk", "archivo", "geologica", "oswald", "krona_one", "chakra_petch"],
+             ["schibsted_grotesk", "epilogue", "urbanist", "commissioner", "manrope", "karla"]),
+            ("eco-3", "Alta Autoridad Didone", "didone display", "serif", "serif", "taillevere_didone", "minimalist sans", "sans-serif", "display", "centure_grotesk",
+             ["bodoni_moda", "italiana", "dm_serif_display", "libre_caslon_display", "cinzel", "yeseva_one", "fraunces"],
+             ["public_sans", "raleway", "mulish", "golos_text", "work_sans", "lexend"]),
             ("eco-4", "Humanismo Editorial Cálido", "warm editorial serif", "serif", "serif", "fegon_serif", "humanist sans", "sans-serif", "display", "helvena_grotesk",
-             ["literata", "spectral", "source_serif_4", "eb_garamond"], ["work_sans", "figtree", "hanken_grotesk", "onest"]),
-            ("eco-5", "Vanguardia Display & Grotesca Suiza", "bold display sans", "sans-serif", "sans", "monstral_display", "minimalist sans", "sans-serif", "display", "grift_sans",
-             ["archivo", "red_hat_display", "bricolage_grotesque", "unbounded"], ["familjen_grotesk", "manrope", "schibsted_grotesk", "albert_sans"]),
-            ("eco-6", "Expresión Escultural & Lectura Precisa", "sculptural serif", "serif", "serif", "vitrenuit_didone", "geometric sans", "sans-serif", "display", "nority_inktrap",
-             ["piazzolla", "bitter", "bodoni_moda", "brygada_1918"], ["golos_text", "sora", "public_sans", "hanken_grotesk"]),
+             ["newsreader", "literata", "crimson_pro", "lora", "vollkorn", "alegreya", "philosopher", "cardo"],
+             ["work_sans", "figtree", "chivo", "cabin", "alegreya_sans", "hanken_grotesk"]),
+            ("eco-5", "Vanguardia Display & Grotesca", "bold display sans", "sans-serif", "sans", "monstral_display", "minimalist sans", "sans-serif", "display", "arteon_arch",
+             ["unbounded", "red_hat_display", "antonio", "archivo", "syne", "bricolage_grotesque", "oswald"],
+             ["familjen_grotesk", "sora", "manrope", "epilogue", "schibsted_grotesk", "onest"]),
+            ("eco-6", "Expresión Escultural & Lectura", "sculptural serif", "serif", "serif", "vitrenuit_didone", "geometric sans", "sans-serif", "display", "nority_inktrap",
+             ["instrument_serif", "piazzolla", "bitter", "spectral", "ibm_plex_serif", "brygada_1918", "fraunces"],
+             ["golos_text", "sora", "ibm_plex_sans", "public_sans", "urbanist", "jost"]),
         ]
         if has_orac and nak_craft == "sculptural_precision":
-            specs = [
-                ("eco-1", "Joyería Editorial & Precisión Arquitectónica", "architectural serif", "serif", "serif", "commune_inktrap_serif", "swiss grotesk", "sans-serif", "display", "xenon_nue",
-                 ["source_serif_4", "bodoni_moda", "literata", "eb_garamond"], ["hanken_grotesk", "schibsted_grotesk", "albert_sans", "onest"]),
-                ("eco-2", "Geometría Inktrap & Sistemas", "inktrap sans", "sans-serif", "sans", "elvon_grotesk", "modern sans", "sans-serif", "display", "grift_sans",
-                 ["bricolage_grotesque", "host_grotesk", "archivo", "sora"], ["schibsted_grotesk", "familjen_grotesk", "albert_sans", "manrope"]),
-                ("eco-3", "Monolito Didone Contemporáneo", "didone display", "serif", "serif", "taillevere_didone", "minimalist sans", "sans-serif", "display", "centure_grotesk",
-                 ["bodoni_moda", "brygada_1918", "spectral", "piazzolla"], ["albert_sans", "public_sans", "work_sans", "golos_text"]),
-            ] + extra_3
+            specs = [specs[0], specs[1], specs[2], specs[3], specs[4], specs[5]]
         elif has_orac and (nak_craft == "incisive_authority" or dom_el in ("Fire", "Metal")):
-            specs = [
-                ("eco-1", "Autoridad Incisiva & Contraste Alto", "bold editorial sans", "sans-serif", "sans", "monstral_display", "swiss grotesk", "sans-serif", "display", "arteon_arch",
-                 ["archivo", "bricolage_grotesque", "unbounded", "red_hat_display"], ["schibsted_grotesk", "public_sans", "hanken_grotesk", "work_sans"]),
-                ("eco-2", "Tinta Editorial de Imprenta", "high contrast serif", "serif", "serif", "vitrenuit_didone", "grotesk sans", "sans-serif", "display", "nority_inktrap",
-                 ["bodoni_moda", "bitter", "source_serif_4", "spectral"], ["onest", "albert_sans", "figtree", "golos_text"]),
-                ("eco-3", "Humanismo Estructural Contenido", "editorial serif", "serif", "serif", "fegon_serif", "minimal sans", "sans-serif", "display", "helvena_grotesk",
-                 ["literata", "brygada_1918", "eb_garamond", "piazzolla"], ["familjen_grotesk", "manrope", "work_sans", "hanken_grotesk"]),
-            ] + extra_3
-        else:
-            specs = [
-                ("eco-1", "Contraste Editorial Serif + Humanista", "editorial serif", "serif", "serif", "korolis_serif", "swiss grotesk", "sans-serif", "display", "xenon_nue",
-                 ["source_serif_4", "literata", "brygada_1918", "eb_garamond"], ["hanken_grotesk", "albert_sans", "work_sans", "onest"]),
-                ("eco-2", "Arquitectura Grotesca Suiza", "swiss grotesk", "sans-serif", "sans", "arteon_arch", "minimal sans", "sans-serif", "display", "nority_inktrap",
-                 ["bricolage_grotesque", "archivo", "red_hat_display", "host_grotesk"], ["schibsted_grotesk", "familjen_grotesk", "figtree", "manrope"]),
-                ("eco-3", "Alta Autoridad Didone / Escultural", "didone", "serif", "serif", "maire_editorial", "editorial sans", "sans-serif", "display", "helvena_grotesk",
-                 ["bodoni_moda", "spectral", "piazzolla", "bitter"], ["public_sans", "golos_text", "albert_sans", "hanken_grotesk"]),
-            ] + extra_3
-            if style_profile in ("architectural_b2b", "fintech_clinical", "design_system_atelier"):
-                specs = [specs[1], specs[0], specs[2], specs[3], specs[4], specs[5]]
+            specs = [specs[2], specs[4], specs[0], specs[5], specs[1], specs[3]]
+        elif not has_orac and style_profile in ("architectural_b2b", "fintech_clinical", "design_system_atelier"):
+            specs = [specs[1], specs[4], specs[0], specs[2], specs[5], specs[3]]
+        elif has_orac and (sid_mod == "Fixed" or dom_el in ("Earth", "Water")):
+            specs = [specs[3], specs[2], specs[5], specs[0], specs[1], specs[4]]
 
-        if has_orac and (sid_mod == "Fixed" or dom_el in ("Earth", "Water")) and nak_craft == "humanist_editorial":
-            specs = [specs[0], specs[2], specs[1], specs[3], specs[4], specs[5]]
+        # Parallel live Envato discovery across all 12 queries (capped < 8s instead of sequential 3m hang)
+        envato_results: Dict[Tuple[int, int], Optional[Dict[str, Any]]] = {}
+        if self.use_live_search:
+            def _fetch_one(task_key: Tuple[int, int], term: str, cat_s: str, cat_l: str, s_off: int) -> Tuple[Tuple[int, int], Optional[Dict[str, Any]]]:
+                sorts = ["popular"] if self.sort_mode in ("hybrid", "popular") else [self.sort_mode]
+                raw_pool: List[Dict[str, Any]] = []
+                t_slug = term.strip().replace(" ", "+")
+                for s in sorts:
+                    hits = self._fetch_elements_hydration(t_slug, cat_s, s) or self._fetch_elements_hydration(t_slug, None, s)
+                    raw_pool.extend(hits)
+                return task_key, ({"raw_pool": raw_pool, "term": term, "cat_l": cat_l, "s_off": s_off} if raw_pool else None)
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                futs = []
+                for idx_s, spec in enumerate(specs):
+                    futs.append(pool.submit(_fetch_one, (idx_s, 0), spec[2], spec[3], spec[4], eff_seed + idx_s))
+                    futs.append(pool.submit(_fetch_one, (idx_s, 1), spec[6], spec[7], spec[8], eff_seed + idx_s + 2))
+                for fut in concurrent.futures.as_completed(futs, timeout=20):
+                    try:
+                        tk, res_obj = fut.result()
+                        envato_results[tk] = res_obj
+                    except Exception:
+                        pass
+
+        def _pick_from_pool(raw_blob: Optional[Dict[str, Any]], fb_key: str, cat_l: str) -> Dict[str, Any]:
+            if raw_blob and raw_blob.get("raw_pool"):
+                scored: List[Tuple[int, Dict[str, Any]]] = []
+                seen_u: Set[str] = set()
+                seen_f: Set[str] = set()
+                for c in raw_blob["raw_pool"]:
+                    fid = c["uuid"]
+                    if fid in seen_u or fid in self.used_uuids:
+                        continue
+                    seen_u.add(fid)
+                    if self._is_noisy_title(c["title"]):
+                        continue
+                    fam = self._clean_family_name(c["title"])
+                    fl = fam.lower()
+                    if fl in seen_f or fl in self.used_families or fl in BANNED_OVERUSED_FAMILIES or len(fam) < 2:
+                        continue
+                    seen_f.add(fl)
+                    sc = self._score_candidate(c["title"], c["is_new"], c["has_svg"], c["sort_label"], raw_blob["term"])
+                    scored.append((sc, {**c, "family": fam}))
+                scored.sort(key=lambda x: (-x[0], x[1]["family"]))
+                if scored:
+                    st = raw_blob["s_off"] % max(1, min(len(scored), 6))
+                    best_sc, best = (scored[st:] + scored[:st])[0]
+                    self.used_families.add(best["family"].lower())
+                    self.used_uuids.add(best["uuid"])
+                    shortlist = [
+                        {"family": v["family"], "item_uuid": v["uuid"], "url": f"https://app.envato.com/fonts/{v['uuid']}", "elements_url": v["item_url"], "sort_source": v["sort_label"], "score": sc_i}
+                        for sc_i, v in (scored[st:] + scored[:st])[1:4]
+                    ]
+                    return {
+                        "family": best["family"], "source": "envato", "item_uuid": best["uuid"],
+                        "url": f"https://app.envato.com/fonts/{best['uuid']}", "elements_url": best["item_url"],
+                        "search_url": best["source_url"], "category": cat_l, "weights": ["400", "600", "700"],
+                        "description": f"{best['title']} by {best['author']} (Envato Elements, score={best_sc}, sort={best['sort_label']}).",
+                        "shortlist": shortlist,
+                    }
+            return self._get_fallback_envato_font(fb_key)
 
         ecosystems = []
-        for idx_s, (eid, ename, eq1, c1, l1, fb1, eq2, c2, l2, fb2, disp_pool, body_pool) in enumerate(specs):
-            prim = self._search_live_envato_fonts(eq1, c1, l1, seed_offset=eff_seed + idx_s) or self._get_fallback_envato_font(fb1)
-            acc = self._search_live_envato_fonts(eq2, c2, l2, seed_offset=eff_seed + idx_s + 2) or self._get_fallback_envato_font(fb2)
+        for idx_s, (_eid_orig, ename, eq1, c1, l1, fb1, eq2, c2, l2, fb2, disp_pool, body_pool) in enumerate(specs):
+            eid = f"eco-{idx_s + 1}"
+            prim = _pick_from_pool(envato_results.get((idx_s, 0)), fb1, l1)
+            acc = _pick_from_pool(envato_results.get((idx_s, 1)), fb2, l2)
             disp_gf = self._pick_google_font(disp_pool, used_web_run, offset=eff_seed + idx_s)
             body_gf = self._pick_google_font(body_pool, used_web_run, offset=eff_seed + idx_s, category_filter="sans")
-            italic_gf = disp_gf if disp_gf["category"] == "serif" else self._pick_google_font(["source_serif_4", "eb_garamond", "literata"], set(), offset=idx_s)
+            italic_gf = disp_gf if disp_gf["category"] == "serif" else self._pick_google_font(["cormorant_garamond", "fraunces", "newsreader", "source_serif_4", "eb_garamond", "literata"], set(), offset=eff_seed + idx_s)
             if has_orac:
                 arch_desc = f"Oráculo ({orac_label})"
                 rat = f"Derivado de {orac_label} (polaridad {mc_mod}/{sid_mod}, escala {scale_r:.3f}, peso {d_wt}, tracking {track_em:+.3f}em). Display web {disp_gf['family']} + cuerpo {body_gf['family']}; Envato ({prim['family']}) como mejora opcional."
