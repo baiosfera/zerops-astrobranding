@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import urllib.parse
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -354,9 +355,44 @@ def render_unified_preview_html(
           <p class="body-sample" style="font-family:'{body_fam}', system-ui, sans-serif"><strong>{body_fam}:</strong> Sistemas editoriales y comerciales con jerarquía nítida.</p>
         </article>""")
 
+    if not env_cards_html:
+        seen_uuids: set[str] = set()
+        for fe in font_ecos:
+            eid_i = str(fe.get("id") or "eco-1")
+            body_fam = html_lib.escape(fe.get("body_family") or sel_font_obj["body_family"])
+            for role_lbl, name_k, uuid_k, url_k in (
+                ("Logo Brand", "logo_brand", "logo_uuid", "logo_url"),
+                ("Monograma / Icono", "monogram_icon", "monogram_uuid", "monogram_url"),
+            ):
+                uuid = str(fe.get(uuid_k) or "").strip().lower()
+                if not uuid or uuid in seen_uuids:
+                    continue
+                seen_uuids.add(uuid)
+                if eid_i not in eco_filter_ids:
+                    eco_filter_ids.append(eid_i)
+                f_title = html_lib.escape(str(fe.get(name_k) or "Fuente Envato"))
+                u_url = html_lib.escape(str(fe.get(url_k) or f"https://app.envato.com/fonts/{uuid}"))
+                sample_txt = copy["initials"] if name_k == "monogram_icon" else copy["brand_display"]
+                img_src = f"https://elements.envato.com/font-preview.svg?itemUuid={html_lib.escape(uuid)}&text={urllib.parse.quote(sample_txt)}&typed=1"
+                env_cards_html.append(f"""
+        <article class="font-card brand-card" data-eco-id="{html_lib.escape(eid_i)}">
+          <div class="card-head">
+            <div><h3><a href="{u_url}" target="_blank" rel="noopener">{f_title} ↗</a></h3><span class="meta">{html_lib.escape(fe.get('name') or eid_i)} · {role_lbl}</span></div>
+          </div>
+          <div class="svg-container" data-uuid="{html_lib.escape(uuid)}"><img class="live-img" alt="{html_lib.escape(sample_txt)}" loading="lazy" src="{img_src}" /></div>
+          <div class="cta-row">
+            <button type="button" class="ctrl assign-envato-btn" data-role="logo" data-uuid="{html_lib.escape(uuid)}" data-name="{f_title}" data-url="{u_url}">Usar como Logo</button>
+            <button type="button" class="ctrl assign-envato-btn" data-role="monogram" data-uuid="{html_lib.escape(uuid)}" data-name="{f_title}" data-url="{u_url}">Usar como Monograma</button>
+            <button type="button" class="ctrl assign-envato-btn" data-role="both" data-uuid="{html_lib.escape(uuid)}" data-name="{f_title}" data-url="{u_url}">Usar en Ambos</button>
+          </div>
+          <p class="body-sample" style="font-family:'{body_fam}', system-ui, sans-serif"><strong>{body_fam}:</strong> Sistemas editoriales y comerciales con jerarquía nítida.</p>
+        </article>""")
+
     eco_tabs_html = f'<button type="button" class="tab-pill active" data-eco-filter="all">Todas ({len(env_cards_html)})</button>'
     for eid_i in eco_filter_ids:
         cnt = sum(1 for it in (envato_items or []) if it.get("results") and str(it.get("eco_id") or "eco-1") == eid_i)
+        if cnt == 0:
+            cnt = sum(1 for c in env_cards_html if f'data-eco-id="{html_lib.escape(eid_i)}"' in c)
         eco_tabs_html += f'<button type="button" class="tab-pill" data-eco-filter="{html_lib.escape(eid_i)}">{html_lib.escape(eid_i.upper())} ({cnt})</button>'
 
     # 6 Web Pairs cards
@@ -1236,6 +1272,9 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('customEnvatoRole').value = 'both';
     document.getElementById('customEnvatoUrl').value = 'https://app.envato.com/fonts/3bf72a6c-f550-4ad0-8503-2724a09ab234';
     document.getElementById('addEnvatoBtn').click();
+    const addedImg = document.querySelector('#envatoFontsGrid .live-img');
+    out.addedImgSrc = addedImg ? addedImg.getAttribute('src') : '';
+    document.querySelectorAll('img.live-img').forEach(im => im.removeAttribute('src'));
     document.getElementById('exportJsonBtn').click();
     out.exported = JSON.parse(document.getElementById('exportJsonPre').textContent);
     out.layout = document.documentElement.getAttribute('data-layout-archetype');
@@ -1264,6 +1303,7 @@ window.addEventListener('DOMContentLoaded', () => {
             assert e2e["exported"]["kinetic"]["preset"] == "orbital_float"
             assert e2e["exported"]["kinetic"]["delay_ms"] == 700
             assert e2e["exported"]["kinetic"]["duration_ms"] == 1850
+            assert "3bf72a6c-f550-4ad0-8503-2724a09ab234" in e2e["addedImgSrc"]
             assert "3bf72a6c-f550-4ad0-8503-2724a09ab234" in e2e["exported"]["typography"]["logo_envato_url"]
             assert "3bf72a6c-f550-4ad0-8503-2724a09ab234" in e2e["exported"]["typography"]["monogram_envato_url"]
     print(f"✅ BRAND_PREVIEW v{ENGINE_VERSION} UNIT + HEADLESS CHROME E2E TESTS PASSED (6x6x6x6x6 + live Envato URL + brand_selection.json)")
