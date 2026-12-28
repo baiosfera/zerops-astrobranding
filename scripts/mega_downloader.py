@@ -1334,7 +1334,7 @@ class PlatziDriver:
             }
             self._save_index(index_data)
 
-    def _render_catalog_md(self, index_data: Dict[str, Any]) -> None:
+    def _render_catalog_md(self, index_data: Dict[str, Any], filename: str = "CATALOGO_PLATZI.md") -> None:
         catalog = index_data.get("catalog") or {}
         courses_map = index_data.get("courses") or {}
         if not catalog and not courses_map:
@@ -1376,9 +1376,9 @@ class PlatziDriver:
                 lines.append(f"- `[{ym}]` **{title}** (`id:{cid}`) → `{rel}`")
             lines.append("")
         try:
-            safe_write_file(os.path.join(self.dest_base, "CATALOGO_PLATZI.md"), "\n".join(lines))
+            safe_write_file(os.path.join(self.dest_base, filename), "\n".join(lines))
         except Exception as ex:
-            log(f"Aviso escribiendo CATALOGO_PLATZI.md: {ex}", "WARN")
+            log(f"Aviso escribiendo {filename}: {ex}", "WARN")
 
     @staticmethod
     def _extract_ruta_courses_meta(joined: str) -> Dict[str, Dict[str, str]]:
@@ -1411,6 +1411,21 @@ class PlatziDriver:
                 courses.append(h)
         joined = self._decode_rsc(html)
         meta_map = self._extract_ruta_courses_meta(joined)
+        if not courses:
+            for cid, c_title, slug in re.findall(r'\{"id":(\d+),"title":"([^"]+)","slug":"([^"]+)"', joined):
+                c_url = f"/cursos/{slug}/"
+                if c_url not in courses:
+                    courses.append(c_url)
+                meta_map.setdefault(
+                    c_url.rstrip("/"),
+                    {
+                        "course_id": cid,
+                        "title": c_title,
+                        "url": c_url,
+                        "launch_date": "",
+                        "year_month": "",
+                    },
+                )
         return title, courses, meta_map
 
     def parse_ruta(self, ruta_url: str) -> Tuple[str, List[str]]:
@@ -1423,11 +1438,18 @@ class PlatziDriver:
         soup = BeautifulSoup(html, "html.parser")
         h1 = soup.find("h1")
         title = h1.get_text(" ", strip=True) if h1 else self._slug_to_title(escuela_url)
+        if "/english-academy" in escuela_url:
+            title = "English Academy"
         rutas: List[str] = []
         for a in soup.find_all("a", href=True):
             h = a["href"].split("?")[0]
             if h.startswith("/ruta/") and h.count("/") == 3 and h not in rutas:
                 rutas.append(h)
+        if not rutas:
+            joined = self._decode_rsc(html)
+            for r_path in re.findall(r'"url":"(/ruta/[^"]+/)"', joined):
+                if r_path.count("/") == 3 and r_path not in rutas:
+                    rutas.append(r_path)
         return title, rutas
 
     def _select_lowest_hls_variant(self, master_m3u8_url: str) -> str:
@@ -1959,6 +1981,9 @@ class PlatziDriver:
     def run(self, url: str) -> List[Dict[str, Any]]:
         results: List[Dict[str, Any]] = []
         path = urllib.parse.urlparse(url).path
+        is_english_academy = path.rstrip("/") == "/english-academy"
+        if is_english_academy:
+            self.index_path = os.path.join(os.path.dirname(self.index_path), "platzi_english_index.json")
         index_data = self._load_index()
         existing_courses = self._scan_existing_courses(index_data)
         seen_in_run: set = set()
@@ -2073,9 +2098,10 @@ class PlatziDriver:
             self._save_index(index_data)
             self._render_catalog_md(index_data)
 
-        elif path.startswith("/escuela/") or path.rstrip("/") == "/home":
-            escuelas = [url] if path.startswith("/escuela/") else self.parse_home(url)
-            log(f"Platzi {'Escuela' if len(escuelas) == 1 else 'Home'}: {len(escuelas)} escuela(s){' (solo catálogo)' if self.catalog_only else ''}", "ACTION")
+        elif path.startswith("/escuela/") or path.rstrip("/") in {"/home", "/english-academy"}:
+            catalog_filename = "CATALOGO_ENGLISH_ACADEMY.md" if is_english_academy else "CATALOGO_PLATZI.md"
+            escuelas = [url] if (path.startswith("/escuela/") or is_english_academy) else self.parse_home(url)
+            log(f"Platzi {'English Academy' if is_english_academy else ('Escuela' if len(escuelas) == 1 else 'Home')}: {len(escuelas)} escuela(s){' (solo catálogo)' if self.catalog_only else ''}", "ACTION")
             done_courses = 0
             for esc_url in escuelas:
                 esc_title, rutas = self.parse_escuela(esc_url)
@@ -2100,7 +2126,7 @@ class PlatziDriver:
                             if resolved_cids:
                                 esc_map[r_title] = list(dict.fromkeys(resolved_cids + ruta_cids))
                             self._save_index(index_data)
-                            self._render_catalog_md(index_data)
+                            self._render_catalog_md(index_data, filename=catalog_filename)
                             return results
                         norm_p = urllib.parse.urlparse(c_url).path.rstrip("/")
                         cid, c_info = _index_course_meta(c_url, embedded_meta=ruta_meta.get(norm_p))
@@ -2133,9 +2159,9 @@ class PlatziDriver:
                     if self.catalog_only:
                         self._save_index(index_data)
                 if self.catalog_only:
-                    self._render_catalog_md(index_data)
+                    self._render_catalog_md(index_data, filename=catalog_filename)
             self._save_index(index_data)
-            self._render_catalog_md(index_data)
+            self._render_catalog_md(index_data, filename=catalog_filename)
         else:
             raise ValueError(f"URL de Platzi no reconocida (usa /home/, /escuela/, /ruta/ o /cursos/): {url}")
 
