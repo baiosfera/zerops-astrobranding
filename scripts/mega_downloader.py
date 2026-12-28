@@ -1095,6 +1095,8 @@ class PlatziDriver:
         import requests
         retry_codes = {429, 500, 502, 503, 504}
         req_timeout = (8, timeout)
+        if use_session and (time.time() - getattr(self, "_last_429_ts", 0.0)) < 60:
+            time.sleep(1.5)
         last_exc: Optional[Exception] = None
         for attempt in range(1, max_retries + 1):
             try:
@@ -1109,11 +1111,19 @@ class PlatziDriver:
                     )
                 if r.status_code in retry_codes and attempt < max_retries:
                     ra = r.headers.get("Retry-After", "").strip()
-                    wait_s = int(ra) if ra.isdigit() else min(60, 4 * attempt)
-                    wait_s = max(2, min(wait_s, 60))
+                    if r.status_code == 429:
+                        self._last_429_ts = time.time()
+                        default_wait = min(120, 15 * (2 ** (attempt - 1)))
+                        wait_s = int(ra) if ra.isdigit() else default_wait
+                        wait_s = max(5, min(wait_s, 180))
+                    else:
+                        wait_s = int(ra) if ra.isdigit() else min(60, 4 * attempt)
+                        wait_s = max(2, min(wait_s, 60))
                     log(f"HTTP {r.status_code} en {url[:100]}, esperando {wait_s}s (intento {attempt}/{max_retries})...", "WARN")
                     time.sleep(wait_s)
                     continue
+                if r.status_code == 429:
+                    self._last_429_ts = time.time()
                 return r
             except requests.RequestException as exc:
                 last_exc = exc
@@ -1842,12 +1852,15 @@ class PlatziDriver:
 
                     html_cache = None
                     joined_cache = None
+                    html_rate_limited = False
                     if not os.path.exists(doc_md) or self.recheck:
                         try:
                             time.sleep(0.35)
                             html_cache = self.fetch_html(mat_url)
                             joined_cache = self._decode_rsc(html_cache)
                         except Exception as ex:
+                            if "429" in str(ex):
+                                html_rate_limited = True
                             log(f"[{m_idx:02d}.{l_idx:02d}] Aviso cargando HTML para recursos: {ex}", "WARN")
 
                     try:
@@ -1873,6 +1886,11 @@ class PlatziDriver:
                             ok_videos += 1
                             ok_audios += 1
                             continue
+
+                    if html_rate_limited and html_cache is None:
+                        log(f"[{m_idx:02d}.{l_idx:02d}] Saltando m3u8 tras HTTP 429 previo en HTML ({mat_title})", "WARN")
+                        skipped += 1
+                        continue
 
                     try:
                         master_m3u8 = self._extract_lesson_m3u8(mat_url, html=html_cache, joined=joined_cache)
