@@ -2087,17 +2087,25 @@ class PlatziDriver:
                         time.sleep(0.5)
                     r_title, courses, ruta_meta = self.parse_ruta_with_meta(r_url)
                     r_dir = os.path.join(esc_dir, f"{r_idx:02d}_{self._safe_folder(r_title)}")
-                    ruta_cids: List[str] = []
+                    ruta_cids: List[str] = [
+                        str(ruta_meta[urllib.parse.urlparse(cu).path.rstrip("/")]["course_id"])
+                        for cu in courses
+                        if ruta_meta.get(urllib.parse.urlparse(cu).path.rstrip("/"), {}).get("course_id")
+                    ]
+                    if ruta_cids:
+                        esc_map[r_title] = list(dict.fromkeys(ruta_cids))
+                    resolved_cids: List[str] = []
                     for c_url in courses:
                         if self.limit_courses and done_courses >= self.limit_courses:
-                            esc_map[r_title] = ruta_cids
+                            if resolved_cids:
+                                esc_map[r_title] = list(dict.fromkeys(resolved_cids + ruta_cids))
                             self._save_index(index_data)
                             self._render_catalog_md(index_data)
                             return results
                         norm_p = urllib.parse.urlparse(c_url).path.rstrip("/")
                         cid, c_info = _index_course_meta(c_url, embedded_meta=ruta_meta.get(norm_p))
                         if cid:
-                            ruta_cids.append(cid)
+                            resolved_cids.append(cid)
                         if self.catalog_only:
                             done_courses += 1
                             continue
@@ -2121,7 +2129,7 @@ class PlatziDriver:
                         except Exception as ex:
                             log(f"Error procesando curso '{c_info.get('title', c_url)}': {ex}", "ERROR")
                         done_courses += 1
-                    esc_map[r_title] = ruta_cids
+                    esc_map[r_title] = list(dict.fromkeys(resolved_cids or ruta_cids))
                     if self.catalog_only:
                         self._save_index(index_data)
                 if self.catalog_only:
