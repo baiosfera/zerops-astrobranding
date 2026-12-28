@@ -26,6 +26,8 @@ Características Principales:
 
 import os
 import sys
+import errno
+import fcntl
 import shutil
 import re
 import json
@@ -42,11 +44,13 @@ from typing import Dict, List, Optional, Tuple, Any
 # Gobernanza CoHaLo: Cero generación de bytecode en filesystem o Google Drive
 sys.dont_write_bytecode = True
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 # Rutas Canónicas del Ecosistema
 DEFAULT_STAGING_BASE = "/var/www/localstorage/mega_downloads"
 DEFAULT_GDRIVE_BASE = "/var/www/baiosfera/CURSOS"
+DEFAULT_PLATZI_DEST = "/var/www/onedrive/PLATZI"
+DEFAULT_PLATZI_COOKIES = "/var/www/onedrive/PLATZI/cookies.json"
 DEFAULT_RECEIPTS_DIR = "/var/www/baiosfera/CURSOS/CA/3. CUA/txt-mega"
 DEFAULT_MANIFEST_PATH = os.path.join(DEFAULT_STAGING_BASE, "mega_links_manifest.json")
 
@@ -82,6 +86,62 @@ def log(msg: str, level: str = "INFO"):
         "AUDIO": f"{CYAN}[{ts}] 🎧{RESET}",
     }.get(level, f"[{ts}]")
     print(f"{prefix} {msg}", flush=True)
+
+
+_TRANSIENT_FUSE_ERRNOS = {errno.EIO, errno.EAGAIN, errno.ETIMEDOUT, errno.ENOENT}
+
+
+def safe_makedirs(path: str, retries: int = 5, delay: float = 1.5) -> None:
+    """Crea directorios de forma resiliente ante EIO transitorio en montajes FUSE (OneDrive/rclone)."""
+    if not path:
+        return
+    for attempt in range(1, retries + 1):
+        try:
+            os.makedirs(path, exist_ok=True)
+            return
+        except OSError as exc:
+            if exc.errno not in _TRANSIENT_FUSE_ERRNOS or attempt == retries:
+                raise
+            wait_s = delay * attempt
+            log(f"FUSE/VFS EIO al crear '{path}' (intento {attempt}/{retries}), reintentando en {wait_s:.1f}s...", "WARN")
+            time.sleep(wait_s)
+
+
+def safe_write_file(path: str, data: Any, binary: bool = False, retries: int = 5, delay: float = 1.5) -> None:
+    """Escribe un archivo de forma resiliente ante EIO transitorio en montajes FUSE."""
+    parent = os.path.dirname(path)
+    if parent:
+        safe_makedirs(parent, retries=retries, delay=delay)
+    mode = "wb" if binary else "w"
+    kwargs: Dict[str, Any] = {} if binary else {"encoding": "utf-8"}
+    for attempt in range(1, retries + 1):
+        try:
+            with open(path, mode, **kwargs) as f:
+                f.write(data)
+            return
+        except OSError as exc:
+            if exc.errno not in _TRANSIENT_FUSE_ERRNOS or attempt == retries:
+                raise
+            wait_s = delay * attempt
+            log(f"FUSE/VFS EIO al escribir '{path}' (intento {attempt}/{retries}), reintentando en {wait_s:.1f}s...", "WARN")
+            time.sleep(wait_s)
+
+
+def safe_copy2(src: str, dst: str, retries: int = 5, delay: float = 1.5) -> None:
+    """Copia un archivo de forma resiliente ante EIO transitorio en montajes FUSE."""
+    parent = os.path.dirname(dst)
+    if parent:
+        safe_makedirs(parent, retries=retries, delay=delay)
+    for attempt in range(1, retries + 1):
+        try:
+            shutil.copy2(src, dst)
+            return
+        except OSError as exc:
+            if exc.errno not in _TRANSIENT_FUSE_ERRNOS or attempt == retries:
+                raise
+            wait_s = delay * attempt
+            log(f"FUSE/VFS EIO al copiar a '{dst}' (intento {attempt}/{retries}), reintentando en {wait_s:.1f}s...", "WARN")
+            time.sleep(wait_s)
 
 
 # =============================================================================
@@ -280,7 +340,7 @@ class Transcoder:
         Transcodifica cualquier video o audio a M4A Speech (24k mono AAC + faststart).
         Garantiza compatibilidad absoluta con NotebookLM y reproductores web de Google Drive.
         """
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        safe_makedirs(os.path.dirname(output_path))
         tmp_output = output_path + ".tmp.m4a"
 
         cmd = [
@@ -296,7 +356,7 @@ class Transcoder:
         ]
 
         try:
-            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=600)
             if os.path.exists(tmp_output) and os.path.getsize(tmp_output) > 1024:
                 dur = Transcoder.get_duration(tmp_output)
                 if dur > 1.0:
@@ -317,7 +377,7 @@ class Transcoder:
         Remuxing ultrarrápido (-c copy) para audios AAC que carecen de cabecera moov o duración.
         Tarda <0.2s por archivo y repara la barra de adelantado/retroceso instantáneamente.
         """
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        safe_makedirs(os.path.dirname(output_path))
         tmp_output = output_path + ".tmp.m4a"
 
         cmd = [
@@ -330,7 +390,7 @@ class Transcoder:
         ]
 
         try:
-            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=300)
             if os.path.exists(tmp_output) and os.path.getsize(tmp_output) > 1024:
                 dur = Transcoder.get_duration(tmp_output)
                 if dur > 1.0:
@@ -383,7 +443,7 @@ class ArchiveExtractor:
 
                 log(f"Desempaquetando archivo comprimido: {f}", "ACTION")
                 extract_target = os.path.join(root, os.path.splitext(f)[0])
-                os.makedirs(extract_target, exist_ok=True)
+                safe_makedirs(extract_target)
 
                 success = False
                 try:
@@ -423,6 +483,8 @@ class ProviderDriver:
         u = url.lower()
         if "mega.nz" in u or "mega.co.nz" in u:
             return "mega"
+        elif "platzi.com" in u:
+            return "platzi"
         elif "sync.com" in u:
             return "sync"
         elif "drive.google.com" in u:
@@ -432,7 +494,7 @@ class ProviderDriver:
     @staticmethod
     def download_mega(url: str, target_dir: str) -> bool:
         """Descarga una carpeta o archivo público de Mega vía megatools dl en NVMe."""
-        os.makedirs(target_dir, exist_ok=True)
+        safe_makedirs(target_dir)
 
         if "#P!" in url:
             log("Enlace de Mega protegido con contraseña (#P!). Saltando descarga desatendida.", "WARN")
@@ -456,7 +518,7 @@ class ProviderDriver:
     @staticmethod
     def download_direct(url: str, target_dir: str, filename: Optional[str] = None) -> bool:
         """Descarga de archivos HTTP/HTTPS directos."""
-        os.makedirs(target_dir, exist_ok=True)
+        safe_makedirs(target_dir)
         if not filename:
             filename = os.path.basename(urllib.parse.urlparse(url).path) or "download.bin"
 
@@ -593,7 +655,7 @@ class MegaSequentialDriver:
     def download_single_item(cls, url: str, item_idx: int, target_dir: str) -> str:
         """Descarga exactamente un índice vía megatools --choose-files."""
         shutil.rmtree(target_dir, ignore_errors=True)
-        os.makedirs(target_dir, exist_ok=True)
+        safe_makedirs(target_dir)
 
         cmd = ["megatools", "dl", "--choose-files", "--no-ask-password", "--path", target_dir, url]
         proc = subprocess.Popen(
@@ -640,8 +702,8 @@ class MegaSequentialDriver:
 
         audios_dest = gdrive_dest if flat else os.path.join(gdrive_dest, "NOTEBOOKLM_AUDIOS")
         docs_dest = gdrive_dest if flat else os.path.join(gdrive_dest, "DOCS")
-        os.makedirs(audios_dest, exist_ok=True)
-        os.makedirs(docs_dest, exist_ok=True)
+        safe_makedirs(audios_dest)
+        safe_makedirs(docs_dest)
 
         staging_root = os.path.join(DEFAULT_STAGING_BASE, ".staging", f"seq_{Normalizer.sanitize_slug(title)}")
         converted_audios = 0
@@ -691,7 +753,7 @@ class MegaSequentialDriver:
             if downloaded:
                 src_file = downloaded[0]
                 if kind == "doc":
-                    shutil.copy2(src_file, out_path)
+                    safe_copy2(src_file, out_path)
                     preserved_docs += 1
                     log(f"Documento promovido: {out_name}", "INFO")
                 elif kind == "media":
@@ -704,16 +766,1458 @@ class MegaSequentialDriver:
 
         shutil.rmtree(staging_root, ignore_errors=True)
         report_path = os.path.join(gdrive_dest, "README_REPORTE.txt")
-        with open(report_path, "w", encoding="utf-8") as rf:
-            rf.write(f"REPORTE DE PROCESAMIENTO - MEGA-DOWNLOADER v{VERSION}\n")
-            rf.write(f"Fecha: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-            rf.write(f"Curso: {title}\n")
-            rf.write(f"Total Audios M4A Generados: {converted_audios}\n")
-            rf.write(f"Total Documentos Preservados: {preserved_docs}\n")
-            rf.write("Estándar: M4A 24k mono AAC + faststart\n")
+        report_txt = (
+            f"REPORTE DE PROCESAMIENTO - MEGA-DOWNLOADER v{VERSION}\n"
+            f"Fecha: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+            f"Curso: {title}\n"
+            f"Total Audios M4A Generados: {converted_audios}\n"
+            f"Total Documentos Preservados: {preserved_docs}\n"
+            "Estándar: M4A 24k mono AAC + faststart\n"
+        )
+        safe_write_file(report_path, report_txt)
 
         log(f"✅ Descarga secuencial de '{title}' completada: {converted_audios} audios, {preserved_docs} docs.", "INFO")
+        if not flat and converted_audios > 0:
+            try:
+                AudioMerger.merge_course_audios(gdrive_dest)
+            except Exception as ex:
+                log(f"Aviso consolidando audios NotebookLM: {ex}", "WARN")
         return 0
+
+
+class AudioMerger:
+    """Consolida audios M4A individuales de un curso en 1 (o N) fuentes seguras para NotebookLM Free (<=180MB, <=16h)."""
+
+    DEFAULT_MAX_MB = 180
+    DEFAULT_MAX_HOURS = 16.0
+    WORDS_PER_SEC_EST = 3.0  # ~180 palabras/min conservador; 16h ≈ 172k palabras (<< 500k límite NotebookLM)
+
+    @staticmethod
+    def _fmt_hms(seconds: float) -> str:
+        s = max(0, int(round(seconds)))
+        h, rem = divmod(s, 3600)
+        m, sec = divmod(rem, 60)
+        return f"{h:02d}:{m:02d}:{sec:02d}"
+
+    @staticmethod
+    def _safe_course_prefix(course_dir: str) -> str:
+        raw = os.path.basename(os.path.abspath(course_dir)) or "Curso"
+        cleaned = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", raw)
+        cleaned = re.sub(r'\s+', " ", cleaned).strip(" .")
+        return cleaned[:70].rstrip(" .") or "Curso"
+
+    @classmethod
+    def merge_course_audios(
+        cls,
+        course_dir: str,
+        max_mb: int = DEFAULT_MAX_MB,
+        max_hours: float = DEFAULT_MAX_HOURS,
+        force: bool = False,
+    ) -> Dict[str, Any]:
+        import tempfile
+
+        audios_dir = os.path.join(course_dir, "NOTEBOOKLM_AUDIOS")
+        if not os.path.isdir(audios_dir):
+            return {"parts": 0, "files": 0, "skipped": True}
+
+        m4as = sorted(
+            os.path.join(audios_dir, f)
+            for f in os.listdir(audios_dir)
+            if f.lower().endswith(".m4a")
+            and not f.lower().endswith(".tmp.m4a")
+            and not f.startswith("00_CURSO_COMPLETO")
+            and os.path.isfile(os.path.join(audios_dir, f))
+            and os.path.getsize(os.path.join(audios_dir, f)) > 1024
+        )
+        if not m4as:
+            return {"parts": 0, "files": 0, "skipped": True}
+
+        total_bytes = sum(os.path.getsize(p) for p in m4as)
+        out_dir = os.path.join(course_dir, "NOTEBOOKLM_COMPLETO")
+        manifest_path = os.path.join(out_dir, ".merge_manifest.json")
+
+        if not force and os.path.isfile(manifest_path):
+            try:
+                with open(manifest_path, "r", encoding="utf-8") as mf:
+                    prev = json.load(mf)
+                prev_parts = prev.get("parts") or []
+                if (
+                    prev.get("source_count") == len(m4as)
+                    and prev.get("total_bytes") == total_bytes
+                    and prev_parts
+                    and all(os.path.isfile(os.path.join(out_dir, p)) and os.path.getsize(os.path.join(out_dir, p)) > 1024 for p in prev_parts)
+                ):
+                    return {"parts": len(prev_parts), "files": len(m4as), "skipped": True}
+            except Exception:
+                pass
+
+        max_bytes = max_mb * 1024 * 1024
+        max_seconds = max_hours * 3600.0
+
+        entries: List[Tuple[str, int, float]] = []
+        for p in m4as:
+            sz = os.path.getsize(p)
+            dur = Transcoder.get_duration(p)
+            if dur <= 0:
+                dur = sz / 3000.0  # ~24 kbps fallback
+            entries.append((p, sz, dur))
+
+        parts: List[List[Tuple[str, int, float]]] = []
+        cur: List[Tuple[str, int, float]] = []
+        cur_bytes = 0
+        cur_secs = 0.0
+        for item in entries:
+            _, sz, dur = item
+            if cur and (cur_bytes + sz > max_bytes or cur_secs + dur > max_seconds):
+                parts.append(cur)
+                cur = []
+                cur_bytes = 0
+                cur_secs = 0.0
+            cur.append(item)
+            cur_bytes += sz
+            cur_secs += dur
+        if cur:
+            parts.append(cur)
+
+        safe_makedirs(out_dir)
+        prefix = cls._safe_course_prefix(course_dir)
+        generated_parts: List[str] = []
+        index_lines = [
+            f"NOTEBOOKLM AUDIO CONSOLIDADO - {os.path.basename(os.path.abspath(course_dir))}",
+            f"Límites seguros por fuente: <= {max_mb} MB | <= {max_hours:.1f} h (~{int(max_hours * 3600 * cls.WORDS_PER_SEC_EST):,} palabras máx.)",
+            f"Total clases consolidadas: {len(entries)} | Partes generadas: {len(parts)}",
+            "",
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for p_idx, chunk in enumerate(parts, start=1):
+                if len(parts) == 1:
+                    part_name = f"{prefix}_COMPLETO.m4a"
+                else:
+                    part_name = f"{prefix}_COMPLETO_Parte_{p_idx:02d}_de_{len(parts):02d}.m4a"
+
+                list_path = os.path.join(tmp_dir, f"concat_{p_idx}.txt")
+                with open(list_path, "w", encoding="utf-8") as lf:
+                    for fp, _, _ in chunk:
+                        esc = fp.replace("'", "'\\''")
+                        lf.write(f"file '{esc}'\n")
+
+                tmp_out = os.path.join(tmp_dir, f"out_{p_idx}.m4a")
+                cmd_copy = [
+                    "ffmpeg", "-y", "-loglevel", "error",
+                    "-f", "concat", "-safe", "0", "-i", list_path,
+                    "-c", "copy", "-movflags", "+faststart", tmp_out,
+                ]
+                ok = False
+                try:
+                    res = subprocess.run(cmd_copy, capture_output=True, text=True, timeout=300)
+                    if res.returncode == 0 and os.path.isfile(tmp_out) and os.path.getsize(tmp_out) > 1024:
+                        ok = True
+                except Exception:
+                    pass
+
+                if not ok:
+                    cmd_re = [
+                        "nice", "-n", "19", "ionice", "-c", "3",
+                        "ffmpeg", "-y", "-loglevel", "error", "-threads", "2",
+                        "-f", "concat", "-safe", "0", "-i", list_path,
+                        "-c:a", "aac", "-b:a", "24k", "-ac", "1", "-movflags", "+faststart", tmp_out,
+                    ]
+                    subprocess.run(cmd_re, capture_output=True, text=True, check=True, timeout=600)
+
+                final_part = os.path.join(out_dir, part_name)
+                safe_copy2(tmp_out, final_part)
+                generated_parts.append(part_name)
+
+                part_mb = os.path.getsize(final_part) / (1024 * 1024)
+                part_secs = sum(d for _, _, d in chunk)
+                est_words = int(part_secs * cls.WORDS_PER_SEC_EST)
+                index_lines.append(f"=== {part_name} ({part_mb:.1f} MB | {cls._fmt_hms(part_secs)} | ~{est_words:,} palabras est.) ===")
+                offset = 0.0
+                for fp, _, d in chunk:
+                    index_lines.append(f"  [{cls._fmt_hms(offset)}] {os.path.basename(fp)}")
+                    offset += d
+                index_lines.append("")
+
+        safe_write_file(os.path.join(out_dir, "INDICE_TIMESTAMPS.txt"), "\n".join(index_lines))
+        safe_write_file(
+            manifest_path,
+            json.dumps(
+                {
+                    "source_count": len(m4as),
+                    "total_bytes": total_bytes,
+                    "parts": generated_parts,
+                    "updated_at": datetime.now().isoformat(timespec="seconds"),
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+        )
+        log(f"🧩 Consolidado NotebookLM: {len(entries)} clases -> {len(generated_parts)} fuente(s) en {out_dir}", "AUDIO")
+        return {"parts": len(generated_parts), "files": len(entries), "skipped": False}
+
+    @classmethod
+    def merge_tree(
+        cls,
+        root_dir: str,
+        max_mb: int = DEFAULT_MAX_MB,
+        max_hours: float = DEFAULT_MAX_HOURS,
+        force: bool = False,
+    ) -> Dict[str, Any]:
+        if not os.path.isdir(root_dir):
+            raise FileNotFoundError(f"Directorio no encontrado: {root_dir}")
+        courses_merged = 0
+        courses_skipped = 0
+        total_parts = 0
+        for root, dirs, _ in os.walk(root_dir):
+            if os.path.basename(root) == "NOTEBOOKLM_AUDIOS":
+                course_dir = os.path.dirname(root)
+                try:
+                    res = cls.merge_course_audios(course_dir, max_mb=max_mb, max_hours=max_hours, force=force)
+                    if res.get("skipped"):
+                        courses_skipped += 1
+                    else:
+                        courses_merged += 1
+                        total_parts += res.get("parts", 0)
+                except Exception as ex:
+                    log(f"Error consolidando '{course_dir}': {ex}", "WARN")
+                dirs[:] = []
+        log(
+            f"✅ Consolidación masiva completada: {courses_merged} cursos consolidados ({total_parts} fuentes), "
+            f"{courses_skipped} ya actualizados/omitidos.",
+            "INFO",
+        )
+        return {"merged": courses_merged, "skipped": courses_skipped, "parts": total_parts}
+
+
+class PlatziDriver:
+    """
+    Driver soberano para Platzi.com (Escuela -> Ruta -> Curso -> Clase).
+    Usa cookies.json (EditThisCookie), selecciona la mínima resolución HLS (.m3u8),
+    usa /var/www/localstorage solo como staging efímero por clase y promueve
+    VIDEOS/ + NOTEBOOKLM_AUDIOS/ ordenados a OneDrive (/var/www/onedrive/PLATZI).
+    """
+
+    USER_AGENT = (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    )
+    HEADERS_HTTP = {
+        "User-Agent": USER_AGENT,
+        "Accept": "*/*",
+        "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+        "Referer": "https://platzi.com/",
+        "Origin": "https://platzi.com",
+    }
+
+    def __init__(
+        self,
+        cookies_path: str = DEFAULT_PLATZI_COOKIES,
+        dest_base: str = DEFAULT_PLATZI_DEST,
+        staging_base: str = "/var/www/localstorage/platzi_staging",
+        keep_videos: bool = True,
+        limit_courses: Optional[int] = None,
+        max_height: Optional[int] = None,
+        index_path: str = "/var/www/localstorage/platzi_index.json",
+        catalog_only: bool = False,
+        recheck: bool = False,
+    ):
+        import requests
+        self.cookies_path = cookies_path
+        self.dest_base = dest_base
+        self.cursos_dir = os.path.join(dest_base, "CURSOS")
+        self.staging_base = staging_base
+        self.keep_videos = keep_videos
+        self.limit_courses = limit_courses
+        self.max_height = max_height
+        self.index_path = index_path
+        self.catalog_only = catalog_only
+        self.recheck = recheck
+        self.session = requests.Session()
+        self.session.headers.update(self.HEADERS_HTTP)
+        self._load_cookies()
+
+    def _load_cookies(self):
+        if not os.path.exists(self.cookies_path):
+            raise FileNotFoundError(f"cookies.json no encontrado en: {self.cookies_path}")
+        with open(self.cookies_path, "r", encoding="utf-8") as f:
+            cookies_list = json.load(f)
+        for c in cookies_list:
+            self.session.cookies.set(
+                c["name"],
+                c["value"],
+                domain=c.get("domain", ".platzi.com"),
+                path=c.get("path", "/"),
+            )
+
+    @staticmethod
+    def _decode_rsc(html: str) -> str:
+        pushes = re.findall(r'\.rsc\.push\("((?:[^"\\]|\\.)*)"\)', html)
+        chunks = []
+        for p in pushes:
+            try:
+                chunks.append(json.loads(f'"{p}"'))
+            except Exception:
+                pass
+        return "".join(chunks)
+
+    @staticmethod
+    def _slug_to_title(slug: str) -> str:
+        return slug.strip("/").split("/")[-1].replace("-", " ").title()
+
+    @staticmethod
+    def _safe_folder(name: str, max_len: int = 90) -> str:
+        cleaned = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", name)
+        cleaned = re.sub(r'\s+', " ", cleaned).strip(" .")
+        return cleaned[:max_len].rstrip(" .") or "Sin_Titulo"
+
+    @staticmethod
+    def _safe_resource_filename(base_prefix: str, raw_name: str, max_total_len: int = 210) -> str:
+        """Sanitiza el nombre de un recurso preservando intacta su extensión y evitando nombres inválidos en OneDrive."""
+        stem, ext = os.path.splitext((raw_name or "").strip())
+        ext_clean = re.sub(r'[^a-zA-Z0-9.]', '', ext)[:16]
+        if ext_clean and not ext_clean.startswith("."):
+            ext_clean = f".{ext_clean}"
+        stem_clean = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", stem)
+        stem_clean = re.sub(r'\s+', " ", stem_clean).strip(" .")
+        budget = max(16, min(90, max_total_len - len(base_prefix) - 1 - len(ext_clean)))
+        stem_clean = stem_clean[:budget].rstrip(" .") or "recurso"
+        return f"{base_prefix}_{stem_clean}{ext_clean}"
+
+    def _http_get_with_retry(
+        self,
+        url: str,
+        timeout: int = 25,
+        max_retries: int = 4,
+        use_session: bool = True,
+        allow_redirects: bool = True,
+    ):
+        import requests
+        retry_codes = {429, 500, 502, 503, 504}
+        req_timeout = (8, timeout)
+        last_exc: Optional[Exception] = None
+        for attempt in range(1, max_retries + 1):
+            try:
+                if use_session:
+                    r = self.session.get(url, timeout=req_timeout, allow_redirects=allow_redirects)
+                else:
+                    r = requests.get(
+                        url,
+                        headers={"User-Agent": self.USER_AGENT, "Accept": "*/*"},
+                        timeout=req_timeout,
+                        allow_redirects=allow_redirects,
+                    )
+                if r.status_code in retry_codes and attempt < max_retries:
+                    ra = r.headers.get("Retry-After", "").strip()
+                    wait_s = int(ra) if ra.isdigit() else min(60, 4 * attempt)
+                    wait_s = max(2, min(wait_s, 60))
+                    log(f"HTTP {r.status_code} en {url[:100]}, esperando {wait_s}s (intento {attempt}/{max_retries})...", "WARN")
+                    time.sleep(wait_s)
+                    continue
+                return r
+            except requests.RequestException as exc:
+                last_exc = exc
+                effective_max = 2 if (not use_session and isinstance(exc, requests.ConnectTimeout)) else max_retries
+                if attempt >= effective_max:
+                    raise
+                wait_s = min(30, 3 * attempt)
+                log(f"Error de red ({type(exc).__name__}) en {url[:100]}, reintentando en {wait_s}s (intento {attempt}/{effective_max})...", "WARN")
+                time.sleep(wait_s)
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError(f"Fallo inesperado descargando {url}")
+
+    def fetch_html(self, url: str, max_retries: int = 5) -> str:
+        full = url if url.startswith("http") else f"https://platzi.com{url}"
+        r = self._http_get_with_retry(full, timeout=25, max_retries=max_retries, use_session=True, allow_redirects=True)
+        r.raise_for_status()
+        return r.text
+
+    def parse_course(self, course_url: str) -> Dict[str, Any]:
+        html = self.fetch_html(course_url)
+        joined = self._decode_rsc(html)
+
+        course_id = None
+        title = self._slug_to_title(course_url)
+        m_course = re.search(r'"course":\{"course_id":"?(\d+)"?,"title":"([^"]+)"', joined)
+        if m_course:
+            course_id = m_course.group(1)
+            title = m_course.group(2)
+
+        launch_date = ""
+        year_month = ""
+        m_date = re.search(r'"launch_date":"(\d{4}-\d{2}-\d{2}[^"]*)"', joined)
+        if m_date:
+            launch_date = m_date.group(1)
+            year_month = launch_date[:7]
+
+        idx = joined.find('"syllabusSections":{"concepts":')
+        if idx == -1:
+            raise RuntimeError(f"No se encontró syllabusSections en {course_url}")
+        dec = json.JSONDecoder()
+        obj, _ = dec.raw_decode(joined, idx + len('"syllabusSections":'))
+        return {
+            "course_id": course_id,
+            "title": title,
+            "launch_date": launch_date,
+            "year_month": year_month,
+            "url": course_url,
+            "modules": obj.get("concepts", []),
+        }
+
+    def parse_home(self, home_url: str = "https://platzi.com/home/") -> List[str]:
+        from bs4 import BeautifulSoup
+        html = self.fetch_html(home_url)
+        soup = BeautifulSoup(html, "html.parser")
+        escuelas: List[str] = []
+        for a in soup.find_all("a", href=True):
+            h = a["href"].split("?")[0]
+            if h.startswith("/escuela/") and h.count("/") == 3 and h not in escuelas:
+                escuelas.append(h)
+        return escuelas
+
+    def _load_index(self) -> Dict[str, Any]:
+        if os.path.exists(self.index_path):
+            try:
+                with open(self.index_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    data.setdefault("courses", {})
+                    data.setdefault("catalog", {})
+                    return data
+            except Exception as ex:
+                log(f"Aviso leyendo índice Platzi ({self.index_path}): {ex}", "WARN")
+        return {"courses": {}, "catalog": {}}
+
+    def _save_index(self, index_data: Dict[str, Any]) -> None:
+        lock_path = f"{self.index_path}.lock"
+        tmp_path = f"{self.index_path}.tmp.{os.getpid()}"
+        try:
+            safe_makedirs(os.path.dirname(self.index_path))
+            with open(lock_path, "w", encoding="utf-8") as lf:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+                try:
+                    merged: Dict[str, Any] = {"courses": {}, "catalog": {}}
+                    if os.path.exists(self.index_path):
+                        try:
+                            with open(self.index_path, "r", encoding="utf-8") as existing_f:
+                                on_disk = json.load(existing_f)
+                            if isinstance(on_disk, dict):
+                                merged["courses"].update(on_disk.get("courses") or {})
+                                merged["catalog"].update(on_disk.get("catalog") or {})
+                        except Exception:
+                            pass
+                    merged["courses"].update(index_data.get("courses") or {})
+                    for esc_k, rutas_v in (index_data.get("catalog") or {}).items():
+                        if isinstance(rutas_v, dict):
+                            merged["catalog"].setdefault(esc_k, {}).update(rutas_v)
+                    with open(tmp_path, "w", encoding="utf-8") as f:
+                        json.dump(merged, f, ensure_ascii=False, indent=2)
+                    os.replace(tmp_path, self.index_path)
+                finally:
+                    fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+        except Exception as ex:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass
+            log(f"Aviso guardando índice Platzi ({self.index_path}): {ex}", "WARN")
+
+    def _scan_existing_courses(self, index_data: Dict[str, Any]) -> Dict[str, str]:
+        """Mapea course_id -> ruta real actual en disco (usa índice primero para evitar os.walk lento en FUSE)."""
+        found: Dict[str, str] = {}
+        stale = False
+        for cid, meta in (index_data.get("courses") or {}).items():
+            p = meta.get("path") if isinstance(meta, dict) else None
+            if p:
+                if os.path.isdir(p):
+                    found[str(cid)] = p
+                else:
+                    stale = True
+
+        if found and not stale and not getattr(self, "recheck", False):
+            return found
+
+        if os.path.isdir(self.dest_base):
+            skip_dirs = {"VIDEOS", "NOTEBOOKLM_AUDIOS", "DOCS", ".git", "__pycache__"}
+            base_depth = self.dest_base.rstrip("/").count("/")
+            for root, dirs, files in os.walk(self.dest_base):
+                dirs[:] = [d for d in dirs if d not in skip_dirs]
+                if ".platzi_course.json" in files:
+                    meta_path = os.path.join(root, ".platzi_course.json")
+                    try:
+                        with open(meta_path, "r", encoding="utf-8") as mf:
+                            meta = json.load(mf)
+                        cid = meta.get("course_id")
+                        if cid:
+                            found[str(cid)] = root
+                            index_data["courses"][str(cid)] = {
+                                "path": root,
+                                "title": meta.get("title", ""),
+                                "launch_date": meta.get("launch_date", ""),
+                                "year_month": meta.get("year_month", ""),
+                                "url": meta.get("url", ""),
+                            }
+                    except Exception:
+                        pass
+                    dirs[:] = []
+                    continue
+                if root.rstrip("/").count("/") - base_depth >= 4:
+                    dirs[:] = []
+        return found
+
+    def _resolve_course_dest(
+        self,
+        info: Dict[str, Any],
+        existing_courses: Dict[str, str],
+        parent_dir: Optional[str] = None,
+    ) -> str:
+        cid = str(info.get("course_id") or "")
+        if cid and cid in existing_courses and os.path.isdir(existing_courses[cid]):
+            return existing_courses[cid]
+        base = parent_dir or os.path.join(self.dest_base, "_CURSOS_SUELTOS")
+        ym = info.get("year_month") or ""
+        prefix = f"{ym}_" if ym else ""
+        folder_name = f"{prefix}{self._safe_folder(info['title'])}"
+        return os.path.join(base, folder_name)
+
+    def _write_duplicate_pointer(self, parent_dir: str, info: Dict[str, Any], existing_path: str) -> None:
+        if os.path.abspath(os.path.dirname(existing_path)) == os.path.abspath(parent_dir):
+            return
+        ym = info.get("year_month") or ""
+        prefix = f"{ym}_" if ym else ""
+        ptr_name = f"[EN_OTRA_RUTA] {prefix}{self._safe_folder(info['title'])}.txt"
+        rel_target = os.path.relpath(existing_path, self.dest_base)
+        try:
+            ptr_body = (
+                f"Curso: {info.get('title', '')}\n"
+                f"Course ID: {info.get('course_id', '')}\n"
+                f"URL: {info.get('url', '')}\n"
+                f"Ubicación física en OneDrive: {rel_target}\n"
+            )
+            safe_write_file(os.path.join(parent_dir, ptr_name), ptr_body)
+        except Exception as ex:
+            log(f"Aviso escribiendo puntero en {parent_dir}: {ex}", "WARN")
+
+    def _write_course_meta(self, course_dest: str, info: Dict[str, Any], index_data: Dict[str, Any]) -> None:
+        meta = {
+            "course_id": str(info.get("course_id") or ""),
+            "title": info.get("title", ""),
+            "launch_date": info.get("launch_date", ""),
+            "year_month": info.get("year_month", ""),
+            "url": info.get("url", ""),
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        try:
+            safe_write_file(os.path.join(course_dest, ".platzi_course.json"), json.dumps(meta, ensure_ascii=False, indent=2))
+        except Exception as ex:
+            log(f"Aviso escribiendo .platzi_course.json en {course_dest}: {ex}", "WARN")
+
+        if meta["course_id"]:
+            index_data["courses"][meta["course_id"]] = {
+                "path": course_dest,
+                "title": meta["title"],
+                "launch_date": meta["launch_date"],
+                "year_month": meta["year_month"],
+                "url": meta["url"],
+            }
+            self._save_index(index_data)
+
+    def _render_catalog_md(self, index_data: Dict[str, Any]) -> None:
+        catalog = index_data.get("catalog") or {}
+        courses_map = index_data.get("courses") or {}
+        if not catalog and not courses_map:
+            return
+        lines = [
+            "# Catálogo Platzi (Biblioteca Deduplicada)",
+            "",
+            f"Actualizado: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+            "",
+        ]
+        in_catalog_cids: set = set()
+        for esc_name, rutas in catalog.items():
+            lines.append(f"## {esc_name}")
+            lines.append("")
+            for ruta_name, cids in rutas.items():
+                lines.append(f"### {ruta_name}")
+                for cid in cids:
+                    in_catalog_cids.add(str(cid))
+                    cm = courses_map.get(str(cid)) or {}
+                    ym = cm.get("year_month") or "????-??"
+                    title = cm.get("title") or f"Curso {cid}"
+                    rel = os.path.relpath(cm["path"], self.dest_base) if cm.get("path") else "(pendiente)"
+                    lines.append(f"- `[{ym}]` **{title}** (`id:{cid}`) → `{rel}`")
+                lines.append("")
+
+        unlisted = [
+            (str(cid), cm)
+            for cid, cm in courses_map.items()
+            if str(cid) not in in_catalog_cids and isinstance(cm, dict) and cm.get("path")
+        ]
+        if unlisted:
+            unlisted.sort(key=lambda x: (x[1].get("year_month") or "0000-00", x[1].get("title") or ""), reverse=True)
+            lines.append("## Cursos Sueltos (Fuera de Escuelas/Rutas)")
+            lines.append("")
+            for cid, cm in unlisted:
+                ym = cm.get("year_month") or "????-??"
+                title = cm.get("title") or f"Curso {cid}"
+                rel = os.path.relpath(cm["path"], self.dest_base)
+                lines.append(f"- `[{ym}]` **{title}** (`id:{cid}`) → `{rel}`")
+            lines.append("")
+        try:
+            safe_write_file(os.path.join(self.dest_base, "CATALOGO_PLATZI.md"), "\n".join(lines))
+        except Exception as ex:
+            log(f"Aviso escribiendo CATALOGO_PLATZI.md: {ex}", "WARN")
+
+    @staticmethod
+    def _extract_ruta_courses_meta(joined: str) -> Dict[str, Dict[str, str]]:
+        """Extrae {path_url: {course_id, title, url, launch_date, year_month}} directo del RSC de /ruta/."""
+        meta_map: Dict[str, Dict[str, str]] = {}
+        pat = re.compile(
+            r'"id":(\d+),"title":"([^"]+)","url":"(/cursos/[^"]+/)"[^}]{0,450}?"launch_date":"(\d{4}-\d{2}-\d{2}[^"]*)"'
+        )
+        for cid, title, c_path, ldate in pat.findall(joined):
+            norm_p = c_path.rstrip("/")
+            meta_map[norm_p] = {
+                "course_id": cid,
+                "title": title,
+                "url": c_path,
+                "launch_date": ldate,
+                "year_month": ldate[:7],
+            }
+        return meta_map
+
+    def parse_ruta_with_meta(self, ruta_url: str) -> Tuple[str, List[str], Dict[str, Dict[str, str]]]:
+        from bs4 import BeautifulSoup
+        html = self.fetch_html(ruta_url)
+        soup = BeautifulSoup(html, "html.parser")
+        h1 = soup.find("h1")
+        title = h1.get_text(" ", strip=True) if h1 else self._slug_to_title(ruta_url)
+        courses: List[str] = []
+        for a in soup.find_all("a", href=True):
+            h = a["href"].split("?")[0]
+            if h.startswith("/cursos/") and h.count("/") == 3 and h not in courses:
+                courses.append(h)
+        joined = self._decode_rsc(html)
+        meta_map = self._extract_ruta_courses_meta(joined)
+        return title, courses, meta_map
+
+    def parse_ruta(self, ruta_url: str) -> Tuple[str, List[str]]:
+        title, courses, _ = self.parse_ruta_with_meta(ruta_url)
+        return title, courses
+
+    def parse_escuela(self, escuela_url: str) -> Tuple[str, List[str]]:
+        from bs4 import BeautifulSoup
+        html = self.fetch_html(escuela_url)
+        soup = BeautifulSoup(html, "html.parser")
+        h1 = soup.find("h1")
+        title = h1.get_text(" ", strip=True) if h1 else self._slug_to_title(escuela_url)
+        rutas: List[str] = []
+        for a in soup.find_all("a", href=True):
+            h = a["href"].split("?")[0]
+            if h.startswith("/ruta/") and h.count("/") == 3 and h not in rutas:
+                rutas.append(h)
+        return title, rutas
+
+    def _select_lowest_hls_variant(self, master_m3u8_url: str) -> str:
+        r = self._http_get_with_retry(master_m3u8_url, timeout=20, max_retries=4, use_session=True)
+        if r.status_code >= 400 and "?" in master_m3u8_url:
+            clean_url = master_m3u8_url.split("?", 1)[0]
+            log(f"Master m3u8 devolvió HTTP {r.status_code} con query params, reintentando sin query: {clean_url}", "WARN")
+            r = self._http_get_with_retry(clean_url, timeout=20, max_retries=4, use_session=True)
+        r.raise_for_status()
+        lines = [ln.strip() for ln in r.text.splitlines() if ln.strip()]
+        variants: List[Tuple[int, int, str]] = []
+        for i, ln in enumerate(lines):
+            if ln.startswith("#EXT-X-STREAM-INF:") and i + 1 < len(lines):
+                bw_m = re.search(r'BANDWIDTH=(\d+)', ln)
+                res_m = re.search(r'RESOLUTION=(\d+)x(\d+)', ln)
+                bw = int(bw_m.group(1)) if bw_m else 9_999_999
+                height = int(res_m.group(2)) if res_m else 9999
+                stream_url = urllib.parse.urljoin(master_m3u8_url, lines[i + 1])
+                variants.append((height, bw, stream_url))
+        if not variants:
+            return master_m3u8_url
+        variants.sort(key=lambda x: (x[0], x[1]))
+        height, bw, chosen = variants[0]
+        log(f"Resolución mínima seleccionada: {height}p ({bw // 1000} kbps)", "INFO")
+        return chosen
+
+    def _extract_lesson_resources(self, html: str, joined: str) -> Tuple[List[str], List[str]]:
+        """Extrae bloques Markdown de lectura/guía y URLs de archivos adjuntos de la clase."""
+        md_blocks: List[str] = []
+        seen_prefixes = set()
+        for m in re.finditer(r'([0-9a-f]+):T([0-9a-f]+),', joined):
+            length = int(m.group(2), 16)
+            if length < 120:
+                continue
+            body = joined[m.end():m.end() + length]
+            if body.lstrip().startswith('{"@context"'):
+                continue
+            prefix = body[:120]
+            if prefix in seen_prefixes:
+                continue
+            seen_prefixes.add(prefix)
+            cleaned = body.replace("&#x20;", " ").replace("\\_", "_").strip()
+            if cleaned:
+                md_blocks.append(cleaned)
+
+        file_exts = r'(?:pdf|docx?|xlsx?|pptx?|csv|zip|rar|7z|md|txt|ipynb|py|json|sql)'
+        searchable = re.sub(r'\\+_', '_', joined + "\n" + html)
+        raw_urls = re.findall(
+            r'https://static\.platzi\.com/media/(?:public/)?uploads/[^\s"\'<>\\)\]]+',
+            searchable,
+        )
+        raw_urls += re.findall(
+            rf'https?://[^\s"\'<>\\)\]]+\.{file_exts}(?:\?[^\s"\'<>\\)\]]*)?',
+            "\n".join(md_blocks),
+            flags=re.IGNORECASE,
+        )
+        files: List[str] = []
+        for u in raw_urls:
+            u_clean = u.rstrip(".,;:")
+            u_low = u_clean.lower()
+            # Evitar thumbnails/avatars genéricos del UI de Platzi
+            if any(skip in u_low for skip in ("thumbnail", "default_thumb", "call_simulator", "/avatars/", "icon_", "/badges/", "/certificates/")):
+                continue
+            if u_clean not in files:
+                files.append(u_clean)
+        return md_blocks, files
+
+    def _fetch_api_resources(
+        self, course_id: Optional[str], material_id: Optional[Any]
+    ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
+        """Consulta las APIs oficiales de Platzi para archivos adjuntos, links y recursos visuales."""
+        files_out: List[Dict[str, str]] = []
+        links_out: List[Dict[str, str]] = []
+        if not course_id or not material_id:
+            return files_out, links_out
+
+        try:
+            r = self._http_get_with_retry(
+                f"https://api.platzi.com/materials/v1/{material_id}/course/{course_id}/links-files/",
+                timeout=15,
+                max_retries=4,
+                use_session=True,
+            )
+            if r.status_code == 200:
+                data = r.json().get("data") or {}
+                for f in data.get("files") or []:
+                    u = f.get("archive") or f.get("url")
+                    if u:
+                        files_out.append({"name": f.get("name") or "", "url": u})
+                for lk in data.get("links") or []:
+                    u = lk.get("archive") or lk.get("url") or lk.get("link")
+                    if u:
+                        links_out.append({"name": lk.get("name") or lk.get("title") or u, "url": u})
+        except Exception as ex:
+            log(f"Aviso consultando links-files API ({material_id}): {ex}", "WARN")
+
+        try:
+            rv = self._http_get_with_retry(
+                f"https://api.platzi.com/courses/v1/materials/{material_id}/visual-resources/",
+                timeout=15,
+                max_retries=4,
+                use_session=True,
+            )
+            if rv.status_code == 200:
+                for vr in rv.json().get("data") or []:
+                    u = vr.get("signed_url") or vr.get("url")
+                    if u:
+                        files_out.append({"name": vr.get("title") or "", "url": u})
+        except Exception as ex:
+            log(f"Aviso consultando visual-resources API ({material_id}): {ex}", "WARN")
+
+        return files_out, links_out
+
+    @staticmethod
+    def _infer_ext_from_response(headers: Dict[str, Any]) -> str:
+        cd = str(headers.get("Content-Disposition") or headers.get("content-disposition") or "")
+        m_cd = re.search(r'filename\*?=(?:UTF-8\'\')?["\']?([^"\';\r\n]+)', cd, re.IGNORECASE)
+        if m_cd:
+            ext_cd = os.path.splitext(urllib.parse.unquote(m_cd.group(1).strip()))[1]
+            if ext_cd:
+                return ext_cd
+        ct = str(headers.get("Content-Type") or headers.get("content-type") or "").split(";")[0].strip().lower()
+        return {
+            "application/pdf": ".pdf",
+            "application/zip": ".zip",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+            "text/plain": ".txt",
+            "text/csv": ".csv",
+            "image/png": ".png",
+            "image/jpeg": ".jpg",
+        }.get(ct, "")
+
+    def _download_resource_file(self, f_url: str, preferred_name: str, base_prefix: str, docs_dest: str) -> bool:
+        parsed = urllib.parse.urlparse(f_url)
+        url_path = parsed.path
+        url_base = urllib.parse.unquote(os.path.basename(url_path))
+        url_ext = os.path.splitext(url_base)[1]
+
+        raw_name = preferred_name.strip() if preferred_name.strip() else url_base
+        if not raw_name:
+            return False
+        if url_ext and not os.path.splitext(raw_name)[1]:
+            raw_name = f"{raw_name}{url_ext}"
+
+        out_name = self._safe_resource_filename(base_prefix, raw_name)
+        out_file = os.path.join(docs_dest, out_name)
+        if os.path.exists(out_file) and os.path.getsize(out_file) > 0:
+            return True
+
+        dead_urls = getattr(self, "_dead_urls", None)
+        if dead_urls is None:
+            self._dead_urls = set()
+            dead_urls = self._dead_urls
+        dead_hosts = getattr(self, "_dead_hosts", None)
+        if dead_hosts is None:
+            self._dead_hosts = set()
+            dead_hosts = self._dead_hosts
+
+        netloc_low = parsed.netloc.lower()
+        if f_url in dead_urls or netloc_low in dead_hosts:
+            raise RuntimeError(f"Omitido (URL/host caído previamente en esta corrida): {f_url}")
+
+        is_platzi = netloc_low.endswith("platzi.com")
+        try:
+            r = self._http_get_with_retry(f_url, timeout=30, max_retries=4, use_session=is_platzi)
+        except Exception as exc:
+            if "ConnectTimeout" in type(exc).__name__ and not is_platzi and netloc_low:
+                dead_hosts.add(netloc_low)
+            raise
+        if r.status_code != 200 or not r.content:
+            if r.status_code in (403, 404, 410):
+                dead_urls.add(f_url)
+            raise RuntimeError(f"HTTP {r.status_code} descargando recurso {f_url}")
+        if r.content.lstrip().startswith(b"<?xml") and b"AccessDenied" in r.content[:400]:
+            dead_urls.add(f_url)
+            raise RuntimeError(f"S3 AccessDenied en recurso {f_url}")
+
+        if not os.path.splitext(out_name)[1]:
+            inferred_ext = self._infer_ext_from_response(r.headers)
+            if inferred_ext:
+                out_name = self._safe_resource_filename(base_prefix, f"{raw_name}{inferred_ext}")
+                out_file = os.path.join(docs_dest, out_name)
+                if os.path.exists(out_file) and os.path.getsize(out_file) > 0:
+                    return True
+
+        ext_low = os.path.splitext(out_file)[1].lower()
+        ct_low = str(r.headers.get("Content-Type") or "").lower()
+        head = r.content[:1024].lstrip()
+        if ext_low == ".pdf" and b"%PDF-" not in head:
+            raise RuntimeError(f"Contenido inválido para PDF (Content-Type={ct_low}, sin cabecera %PDF-): {f_url}")
+        if ext_low in {".pdf", ".docx", ".xlsx", ".pptx", ".zip", ".rar", ".7z"} and "text/html" in ct_low:
+            raise RuntimeError(f"Servidor devolvió HTML en lugar de {ext_low}: {f_url}")
+
+        safe_write_file(out_file, r.content, binary=True)
+        return True
+
+    def _save_lesson_resources(
+        self,
+        lesson_url: str,
+        base_name: str,
+        docs_dest: str,
+        course_id: Optional[str],
+        material_id: Optional[Any],
+        html: Optional[str],
+        joined: Optional[str],
+    ) -> int:
+        safe_makedirs(docs_dest)
+        saved = 0
+
+        api_files, api_links = self._fetch_api_resources(course_id, material_id)
+        md_blocks: List[str] = []
+        inline_urls: List[str] = []
+        if html and joined:
+            md_blocks, inline_urls = self._extract_lesson_resources(html, joined)
+
+        all_files: List[Dict[str, str]] = list(api_files)
+        known_urls = {f["url"] for f in all_files}
+        for u in inline_urls:
+            if u not in known_urls:
+                all_files.append({"name": "", "url": u})
+                known_urls.add(u)
+
+        md_path = os.path.join(docs_dest, f"{base_name}.md")
+        if md_blocks and not os.path.exists(md_path):
+            md_lines = [f"# {base_name}\n\nFuente: https://platzi.com{lesson_url}\n\n"]
+            if all_files or api_links:
+                md_lines.append("## Recursos y enlaces adjuntos\n")
+                for f in all_files:
+                    label = f["name"] or os.path.basename(urllib.parse.urlparse(f["url"]).path)
+                    md_lines.append(f"- [{label}]({f['url']})\n")
+                for lk in api_links:
+                    md_lines.append(f"- [{lk['name']}]({lk['url']})\n")
+                md_lines.append("\n---\n\n")
+            md_lines.append("\n\n---\n\n".join(md_blocks) + "\n")
+            safe_write_file(md_path, "".join(md_lines))
+            saved += 1
+
+        for f in all_files:
+            try:
+                if self._download_resource_file(f["url"], f["name"], base_name, docs_dest):
+                    saved += 1
+            except Exception as ex:
+                log(f"Error descargando recurso ({f['name'] or f['url']}): {ex}", "WARN")
+
+        return saved
+
+    def _extract_lesson_m3u8(self, lesson_url: str, html: Optional[str] = None, joined: Optional[str] = None) -> Optional[str]:
+        if html is None:
+            html = self.fetch_html(lesson_url)
+        if joined is None:
+            joined = self._decode_rsc(html)
+        m = re.search(r'https://api\.platzi\.com/mdstrm/v1/video/[^\s"\'<>\\\[\]]+', joined)
+        if m:
+            raw_u = m.group(0)
+            # Limpiar artefacto de frontera de chunk RSC concatenado tras '=' (ej. ...V0=b8:[)
+            raw_u = re.sub(r'[0-9a-f]+:$', '', raw_u)
+            raw_u = re.sub(r'(?<==)[0-9a-f]+$', '', raw_u)
+            return raw_u
+        m2 = re.search(r'https?://[^\s"\'<>\\\[\]]+\.m3u8[^\s"\'<>\\\[\]]*', html)
+        return m2.group(0) if m2 else None
+
+    def _download_hls_to_ts(self, variant_url: str, out_ts: str) -> bool:
+        hdrs = f"Referer: https://platzi.com/\r\nOrigin: https://platzi.com\r\nUser-Agent: {self.USER_AGENT}\r\n"
+        cmd = [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-rw_timeout", "15000000",
+            "-fflags", "+genpts+igndts",
+            "-headers", hdrs,
+            "-i", variant_url,
+            "-c", "copy",
+            "-f", "mpegts",
+            out_ts,
+        ]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        except subprocess.TimeoutExpired:
+            log("ffmpeg HLS->TS excedió timeout (900s)", "WARN")
+            return False
+        if res.returncode == 0 and os.path.exists(out_ts) and os.path.getsize(out_ts) > 1024:
+            return True
+        log(f"ffmpeg HLS->TS falló ({res.returncode}): {res.stderr[:200]}", "WARN")
+        return False
+
+    def _remux_ts_to_mp4(self, in_ts: str, out_mp4: str, compress_height: Optional[int] = None) -> bool:
+        if compress_height:
+            cmd = [
+                "nice", "-n", "19", "ionice", "-c", "3",
+                "ffmpeg", "-y", "-loglevel", "error", "-threads", "2",
+                "-fflags", "+genpts+igndts",
+                "-i", in_ts,
+                "-vf", f"scale=-2:'min(ih,{compress_height})'",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+                "-c:a", "aac", "-b:a", "64k",
+                "-movflags", "+faststart",
+                out_mp4,
+            ]
+        else:
+            cmd = [
+                "ffmpeg", "-y", "-loglevel", "error",
+                "-fflags", "+genpts+igndts",
+                "-i", in_ts,
+                "-c", "copy",
+                "-bsf:a", "aac_adtstoasc",
+                "-movflags", "+faststart",
+                out_mp4,
+            ]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            log("ffmpeg TS->MP4 excedió timeout (600s)", "WARN")
+            return False
+        if res.returncode == 0 and os.path.exists(out_mp4) and os.path.getsize(out_mp4) > 1024:
+            if Transcoder.get_duration(out_mp4) > 0:
+                return True
+            log("ffmpeg remux generó MP4 inválido (duration=0), descartando", "WARN")
+            try:
+                os.remove(out_mp4)
+            except Exception:
+                pass
+            return False
+        log(f"ffmpeg TS->MP4 falló ({res.returncode}): {res.stderr[:200]}", "WARN")
+        return False
+
+    @staticmethod
+    def _resolve_videos_module_dir(videos_dest: str, m_idx: int, mod_title: str, total_modules: int) -> str:
+        if total_modules > 1:
+            return os.path.join(videos_dest, f"{m_idx:02d}_{mod_title}")
+        return videos_dest
+
+    def download_course(
+        self,
+        course_url: str,
+        course_dest: str,
+        info: Optional[Dict[str, Any]] = None,
+        index_data: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        if info is None:
+            info = self.parse_course(course_url)
+        course_id = info.get("course_id")
+        course_title = info["title"]
+        modules = info["modules"]
+
+        videos_dest = os.path.join(course_dest, "VIDEOS")
+        audios_dest = os.path.join(course_dest, "NOTEBOOKLM_AUDIOS")
+        docs_dest = os.path.join(course_dest, "DOCS")
+        if self.keep_videos:
+            safe_makedirs(videos_dest)
+        safe_makedirs(audios_dest)
+        safe_makedirs(docs_dest)
+        if index_data is not None:
+            self._write_course_meta(course_dest, info, index_data)
+
+        course_slug = Normalizer.sanitize_slug(course_title)
+        stage_dir = os.path.join(self.staging_base, course_slug)
+        safe_makedirs(stage_dir)
+
+        log(f"Curso Platzi: '{course_title}' ({len(modules)} módulos) -> {course_dest}", "ACTION")
+
+        ok_videos = 0
+        ok_audios = 0
+        ok_docs = 0
+        skipped = 0
+
+        try:
+            total_modules = len(modules)
+            for m_idx, mod in enumerate(modules, start=1):
+                mod_title = self._safe_folder(mod.get("title", f"Modulo_{m_idx}"))
+                videos_mod_dest = self._resolve_videos_module_dir(videos_dest, m_idx, mod_title, total_modules)
+                mod_materials = mod.get("materials", [])
+                if self.keep_videos and any(m.get("material_type", "video") == "video" for m in mod_materials):
+                    safe_makedirs(videos_mod_dest)
+                for l_idx, mat in enumerate(mod_materials, start=1):
+                    mat_type = mat.get("material_type", "video")
+                    mat_title = self._safe_folder(mat.get("title", f"Clase_{l_idx}"))
+                    mat_url = mat.get("url")
+                    if not mat_url:
+                        continue
+
+                    base_name = f"{m_idx:02d}_{l_idx:02d}_{mat_title}"
+                    final_mp4 = os.path.join(videos_mod_dest, f"{base_name}.mp4")
+                    final_m4a = os.path.join(audios_dest, f"{base_name}.m4a")
+                    doc_md = os.path.join(docs_dest, f"{base_name}.md")
+
+                    if mat_type != "video":
+                        if not self.recheck and os.path.exists(doc_md):
+                            skipped += 1
+                            continue
+                        html_cache = None
+                        joined_cache = None
+                        if not os.path.exists(doc_md):
+                            try:
+                                time.sleep(0.35)
+                                html_cache = self.fetch_html(mat_url)
+                                joined_cache = self._decode_rsc(html_cache)
+                            except Exception as ex:
+                                log(f"[{m_idx:02d}.{l_idx:02d}] Aviso cargando HTML para recursos: {ex}", "WARN")
+                        try:
+                            ok_docs += self._save_lesson_resources(
+                                mat_url, base_name, docs_dest,
+                                course_id, mat.get("id"),
+                                html_cache, joined_cache,
+                            )
+                        except Exception as ex:
+                            log(f"[{m_idx:02d}.{l_idx:02d}] Aviso extrayendo recursos: {ex}", "WARN")
+                        log(f"[{m_idx:02d}.{l_idx:02d}] Item '{mat_type}' (recursos guardados si aplica): {mat_title}", "INFO")
+                        skipped += 1
+                        continue
+
+                    video_ready = (not self.keep_videos) or (
+                        os.path.exists(final_mp4)
+                        and os.path.getsize(final_mp4) > 1024
+                        and Transcoder.get_duration(final_mp4) > 0
+                    )
+                    audio_ready = os.path.exists(final_m4a) and os.path.getsize(final_m4a) > 1024
+                    if video_ready and audio_ready and not self.recheck:
+                        log(f"[{m_idx:02d}.{l_idx:02d}] Ya existe: {base_name}", "INFO")
+                        ok_videos += 1 if self.keep_videos else 0
+                        ok_audios += 1
+                        continue
+
+                    html_cache = None
+                    joined_cache = None
+                    if not os.path.exists(doc_md) or self.recheck:
+                        try:
+                            time.sleep(0.35)
+                            html_cache = self.fetch_html(mat_url)
+                            joined_cache = self._decode_rsc(html_cache)
+                        except Exception as ex:
+                            log(f"[{m_idx:02d}.{l_idx:02d}] Aviso cargando HTML para recursos: {ex}", "WARN")
+
+                    try:
+                        ok_docs += self._save_lesson_resources(
+                            mat_url, base_name, docs_dest,
+                            course_id, mat.get("id"),
+                            html_cache, joined_cache,
+                        )
+                    except Exception as ex:
+                        log(f"[{m_idx:02d}.{l_idx:02d}] Aviso extrayendo recursos: {ex}", "WARN")
+
+                    if video_ready and audio_ready:
+                        log(f"[{m_idx:02d}.{l_idx:02d}] Ya existe: {base_name}", "INFO")
+                        ok_videos += 1 if self.keep_videos else 0
+                        ok_audios += 1
+                        continue
+
+                    if self.keep_videos and video_ready and not audio_ready:
+                        tmp_m4a = os.path.join(stage_dir, f"{base_name}.m4a")
+                        if Transcoder.extract_m4a_speech(final_mp4, tmp_m4a):
+                            safe_copy2(tmp_m4a, final_m4a)
+                            os.remove(tmp_m4a)
+                            ok_videos += 1
+                            ok_audios += 1
+                            continue
+
+                    try:
+                        master_m3u8 = self._extract_lesson_m3u8(mat_url, html=html_cache, joined=joined_cache)
+                        if not master_m3u8:
+                            log(f"[{m_idx:02d}.{l_idx:02d}] Sin stream m3u8: {mat_title}", "WARN")
+                            skipped += 1
+                            continue
+                        low_m3u8 = self._select_lowest_hls_variant(master_m3u8)
+                    except Exception as ex:
+                        log(f"[{m_idx:02d}.{l_idx:02d}] Error obteniendo stream m3u8 ({mat_title}): {ex}", "WARN")
+                        skipped += 1
+                        continue
+                    tmp_ts = os.path.join(stage_dir, f"{base_name}.ts")
+                    tmp_mp4 = os.path.join(stage_dir, f"{base_name}.mp4")
+                    tmp_m4a = os.path.join(stage_dir, f"{base_name}.m4a")
+
+                    if not self._download_hls_to_ts(low_m3u8, tmp_ts):
+                        skipped += 1
+                        continue
+
+                    # Extraer audio NotebookLM directo del .ts (inmune a broken MP4 headers)
+                    if Transcoder.extract_m4a_speech(tmp_ts, tmp_m4a):
+                        safe_copy2(tmp_m4a, final_m4a)
+                        ok_audios += 1
+                    else:
+                        log(f"[{m_idx:02d}.{l_idx:02d}] Falló audio M4A: {base_name}", "WARN")
+
+                    if self.keep_videos and self._remux_ts_to_mp4(tmp_ts, tmp_mp4, compress_height=self.max_height):
+                        safe_copy2(tmp_mp4, final_mp4)
+                        ok_videos += 1
+
+                    # Purga inmediata en localstorage para no acumular disco ni créditos Zerops
+                    for tmpf in (tmp_ts, tmp_mp4, tmp_m4a):
+                        if os.path.exists(tmpf):
+                            try:
+                                os.remove(tmpf)
+                            except Exception:
+                                pass
+        finally:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+
+        report_path = os.path.join(course_dest, "README_REPORTE.txt")
+        try:
+            report_body = (
+                f"REPORTE PLATZI - MEGA-DOWNLOADER v{VERSION}\n"
+                f"Fecha: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+                f"Curso: {course_title}\n"
+                f"URL: {course_url}\n"
+                f"Videos min-res (.mp4): {ok_videos}\n"
+                f"Audios NotebookLM (.m4a 24k mono): {ok_audios}\n"
+                f"Documentos/Recursos (DOCS/): {ok_docs}\n"
+                f"Saltados/No-video: {skipped}\n"
+            )
+            safe_write_file(report_path, report_body)
+        except Exception:
+            pass
+
+        log(f"✅ Curso '{course_title}': {ok_videos} videos min-res, {ok_audios} audios NotebookLM, {ok_docs} docs/recursos.", "INFO")
+        if ok_audios > 0:
+            try:
+                AudioMerger.merge_course_audios(course_dest)
+            except Exception as ex:
+                log(f"Aviso consolidando audios NotebookLM ({course_title}): {ex}", "WARN")
+        return {"title": course_title, "videos": ok_videos, "audios": ok_audios, "docs": ok_docs, "skipped": skipped}
+
+    def run(self, url: str) -> List[Dict[str, Any]]:
+        results: List[Dict[str, Any]] = []
+        path = urllib.parse.urlparse(url).path
+        index_data = self._load_index()
+        existing_courses = self._scan_existing_courses(index_data)
+        seen_in_run: set = set()
+
+        url_to_cid: Dict[str, str] = {}
+        for cid_k, cm in (index_data.get("courses") or {}).items():
+            if isinstance(cm, dict) and cm.get("url"):
+                u_path = urllib.parse.urlparse(cm["url"]).path.rstrip("/")
+                if u_path:
+                    url_to_cid[u_path] = str(cid_k)
+
+        def _is_course_completed(course_dir: str) -> bool:
+            return (
+                not self.recheck
+                and bool(course_dir)
+                and os.path.isfile(os.path.join(course_dir, "README_REPORTE.txt"))
+            )
+
+        def _index_course_meta(c_url: str, embedded_meta: Optional[Dict[str, str]] = None) -> Tuple[str, Optional[Dict[str, Any]]]:
+            norm_u = urllib.parse.urlparse(c_url).path.rstrip("/")
+            if embedded_meta:
+                cid_emb = str(embedded_meta.get("course_id") or "")
+                if self.catalog_only or (cid_emb and cid_emb in existing_courses and _is_course_completed(existing_courses[cid_emb])):
+                    c_info: Optional[Dict[str, Any]] = dict(embedded_meta)
+                    return cid_emb, c_info
+            if norm_u in url_to_cid:
+                cid_cached = url_to_cid[norm_u]
+                if self.catalog_only or (cid_cached in existing_courses and _is_course_completed(existing_courses[cid_cached])):
+                    cm = index_data["courses"].get(cid_cached) or {}
+                    return cid_cached, {
+                        "course_id": cid_cached,
+                        "title": cm.get("title") or self._slug_to_title(c_url),
+                        "year_month": cm.get("year_month") or "",
+                        "launch_date": cm.get("launch_date") or "",
+                        "url": c_url,
+                    }
+            if self.catalog_only:
+                time.sleep(1.8)
+            c_info = self.parse_course(c_url)
+            cid = str(c_info.get("course_id") or "")
+            if cid:
+                url_to_cid[norm_u] = cid
+                existing_path = existing_courses.get(cid, "")
+                prev = index_data["courses"].get(cid) or {}
+                index_data["courses"][cid] = {
+                    "path": existing_path or prev.get("path", ""),
+                    "title": c_info.get("title", ""),
+                    "launch_date": c_info.get("launch_date", ""),
+                    "year_month": c_info.get("year_month", ""),
+                    "url": c_url,
+                }
+            return cid, c_info
+
+        def _process_course(c_url: str, parent_dir: Optional[str] = None) -> Optional[Dict[str, Any]]:
+            cid, c_info = _index_course_meta(c_url)
+            if self.catalog_only:
+                return None
+            if cid and cid in seen_in_run:
+                if parent_dir and cid in existing_courses:
+                    self._write_duplicate_pointer(parent_dir, c_info, existing_courses[cid])
+                log(f"Curso ya procesado en esta corrida (id:{cid} '{c_info['title']}'), omitiendo duplicado.", "INFO")
+                return None
+            c_dest = self._resolve_course_dest(c_info, existing_courses, parent_dir=parent_dir)
+            if parent_dir and cid and cid in existing_courses and os.path.abspath(os.path.dirname(c_dest)) != os.path.abspath(parent_dir):
+                self._write_duplicate_pointer(parent_dir, c_info, c_dest)
+                log(f"Curso ya descargado en otra ruta (id:{cid} -> {os.path.relpath(c_dest, self.dest_base)}), creado puntero.", "INFO")
+                seen_in_run.add(cid)
+                return None
+            res = self.download_course(c_url, c_dest, info=c_info, index_data=index_data)
+            if cid:
+                seen_in_run.add(cid)
+                existing_courses[cid] = c_dest
+            return res
+
+        if path.startswith("/cursos/"):
+            res = _process_course(url, parent_dir=os.path.join(self.dest_base, "_CURSOS_SUELTOS"))
+            if res:
+                results.append(res)
+            self._save_index(index_data)
+            self._render_catalog_md(index_data)
+
+        elif path.startswith("/ruta/"):
+            ruta_title, courses, ruta_meta = self.parse_ruta_with_meta(url)
+            ruta_dir = os.path.join(self.dest_base, "_RUTAS_SUELTAS", self._safe_folder(ruta_title))
+            if self.limit_courses:
+                courses = courses[: self.limit_courses]
+            log(f"Ruta Platzi '{ruta_title}': {len(courses)} cursos -> {'solo catálogo' if self.catalog_only else ruta_dir}", "ACTION")
+            ruta_cids: List[str] = []
+            for c_url in courses:
+                norm_p = urllib.parse.urlparse(c_url).path.rstrip("/")
+                cid, c_info = _index_course_meta(c_url, embedded_meta=ruta_meta.get(norm_p))
+                if cid:
+                    ruta_cids.append(cid)
+                if self.catalog_only:
+                    continue
+                if cid and (cid in seen_in_run or (cid in existing_courses and os.path.abspath(os.path.dirname(existing_courses[cid])) != os.path.abspath(ruta_dir))):
+                    if cid in existing_courses:
+                        self._write_duplicate_pointer(ruta_dir, c_info, existing_courses[cid])
+                    log(f"Curso ya descargado en otra ruta (id:{cid} '{c_info['title']}'), saltando descarga.", "INFO")
+                    seen_in_run.add(cid)
+                    continue
+                if cid and cid in existing_courses and _is_course_completed(existing_courses[cid]):
+                    log(f"Curso ya completado (id:{cid} '{c_info['title']}'), saltando vía índice.", "INFO")
+                    seen_in_run.add(cid)
+                    continue
+                c_dest = self._resolve_course_dest(c_info, existing_courses, parent_dir=ruta_dir)
+                results.append(self.download_course(c_url, c_dest, info=c_info, index_data=index_data))
+                if cid:
+                    seen_in_run.add(cid)
+                    existing_courses[cid] = c_dest
+            index_data["catalog"].setdefault("Rutas Sueltas", {})[ruta_title] = ruta_cids
+            self._save_index(index_data)
+            self._render_catalog_md(index_data)
+
+        elif path.startswith("/escuela/") or path.rstrip("/") == "/home":
+            escuelas = [url] if path.startswith("/escuela/") else self.parse_home(url)
+            log(f"Platzi {'Escuela' if len(escuelas) == 1 else 'Home'}: {len(escuelas)} escuela(s){' (solo catálogo)' if self.catalog_only else ''}", "ACTION")
+            done_courses = 0
+            for esc_url in escuelas:
+                esc_title, rutas = self.parse_escuela(esc_url)
+                esc_dir = os.path.join(self.dest_base, self._safe_folder(esc_title))
+                log(f"Escuela Platzi '{esc_title}': {len(rutas)} rutas", "ACTION")
+                esc_map = index_data["catalog"].setdefault(esc_title, {})
+                for r_idx, r_url in enumerate(rutas, start=1):
+                    if self.catalog_only:
+                        time.sleep(0.5)
+                    r_title, courses, ruta_meta = self.parse_ruta_with_meta(r_url)
+                    r_dir = os.path.join(esc_dir, f"{r_idx:02d}_{self._safe_folder(r_title)}")
+                    ruta_cids: List[str] = []
+                    for c_url in courses:
+                        if self.limit_courses and done_courses >= self.limit_courses:
+                            esc_map[r_title] = ruta_cids
+                            self._save_index(index_data)
+                            self._render_catalog_md(index_data)
+                            return results
+                        norm_p = urllib.parse.urlparse(c_url).path.rstrip("/")
+                        cid, c_info = _index_course_meta(c_url, embedded_meta=ruta_meta.get(norm_p))
+                        if cid:
+                            ruta_cids.append(cid)
+                        if self.catalog_only:
+                            done_courses += 1
+                            continue
+                        if cid and (cid in seen_in_run or (cid in existing_courses and os.path.abspath(os.path.dirname(existing_courses[cid])) != os.path.abspath(r_dir))):
+                            if cid in existing_courses:
+                                self._write_duplicate_pointer(r_dir, c_info, existing_courses[cid])
+                            log(f"Curso ya descargado en otra ruta/escuela (id:{cid} '{c_info['title']}'), saltando.", "INFO")
+                            seen_in_run.add(cid)
+                            continue
+                        if cid and cid in existing_courses and _is_course_completed(existing_courses[cid]):
+                            log(f"Curso ya completado (id:{cid} '{c_info['title']}'), saltando vía índice.", "INFO")
+                            seen_in_run.add(cid)
+                            done_courses += 1
+                            continue
+                        c_dest = self._resolve_course_dest(c_info, existing_courses, parent_dir=r_dir)
+                        try:
+                            results.append(self.download_course(c_url, c_dest, info=c_info, index_data=index_data))
+                            if cid:
+                                seen_in_run.add(cid)
+                                existing_courses[cid] = c_dest
+                        except Exception as ex:
+                            log(f"Error procesando curso '{c_info.get('title', c_url)}': {ex}", "ERROR")
+                        done_courses += 1
+                    esc_map[r_title] = ruta_cids
+                    if self.catalog_only:
+                        self._save_index(index_data)
+                if self.catalog_only:
+                    self._render_catalog_md(index_data)
+            self._save_index(index_data)
+            self._render_catalog_md(index_data)
+        else:
+            raise ValueError(f"URL de Platzi no reconocida (usa /home/, /escuela/, /ruta/ o /cursos/): {url}")
+
+        return results
+
+    def repair_docs(self, target_dir: str, dry_run: bool = False) -> Dict[str, Any]:
+        """Audita carpetas DOCS/ existentes: repara PDFs sin extensión y reintenta recursos faltantes desde los .md."""
+        if not os.path.isdir(target_dir):
+            raise FileNotFoundError(f"Directorio no encontrado: {target_dir}")
+
+        file_exts = {".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".csv", ".zip", ".rar", ".7z", ".txt", ".ipynb", ".py", ".json", ".sql"}
+        skip_tokens = ("thumbnail", "default_thumb", "call_simulator", "/avatars/", "icon_", "/badges/", "/certificates/")
+        link_re = re.compile(r'^- \[([^\]]*)\]\((https?://[^\s\)]+)\)\s*$')
+
+        renamed = 0
+        recovered = 0
+        already_ok = 0
+        dead: List[Tuple[str, str, str]] = []
+
+        for root, dirs, files in os.walk(target_dir):
+            if os.path.basename(root) != "DOCS":
+                continue
+
+            # 1. Reparar PDFs guardados sin extensión por truncado previo
+            for fn in list(files):
+                if os.path.splitext(fn)[1]:
+                    continue
+                fpath = os.path.join(root, fn)
+                try:
+                    if os.path.isfile(fpath) and os.path.getsize(fpath) > 10:
+                        with open(fpath, "rb") as fh:
+                            head = fh.read(16)
+                        if b"%PDF-" in head:
+                            fixed_name = f"{fn.rstrip(' .')}.pdf"
+                            fixed_path = os.path.join(root, fixed_name)
+                            if not os.path.exists(fixed_path):
+                                log(f"Reparando extensión PDF: {fn} -> {fixed_name}", "ACTION")
+                                if not dry_run:
+                                    os.replace(fpath, fixed_path)
+                                    files.append(fixed_name)
+                                renamed += 1
+                except Exception as ex:
+                    log(f"Aviso inspeccionando '{fn}': {ex}", "WARN")
+
+            files_set = set(files)
+            mds = sorted(f for f in files if f.lower().endswith(".md"))
+            for md_fn in mds:
+                base_name = os.path.splitext(md_fn)[0]
+                md_path = os.path.join(root, md_fn)
+                try:
+                    with open(md_path, "r", encoding="utf-8", errors="ignore") as mf:
+                        lines = mf.readlines()
+                except Exception as ex:
+                    log(f"Aviso leyendo {md_path}: {ex}", "WARN")
+                    continue
+
+                in_section = False
+                for ln in lines:
+                    s = ln.strip()
+                    if s == "## Recursos y enlaces adjuntos":
+                        in_section = True
+                        continue
+                    if in_section and s == "---":
+                        break
+                    if not in_section:
+                        continue
+                    m = link_re.match(s)
+                    if not m:
+                        continue
+                    label, f_url = m.group(1).strip(), m.group(2).strip()
+                    u_low = f_url.lower()
+                    if any(tok in u_low for tok in skip_tokens):
+                        continue
+                    parsed_path = urllib.parse.urlparse(f_url).path
+                    url_base = urllib.parse.unquote(os.path.basename(parsed_path))
+                    url_ext = os.path.splitext(url_base)[1].lower()
+                    is_platzi_upload = "static.platzi.com/media/" in u_low and "/uploads/" in u_low
+                    if not is_platzi_upload and url_ext not in file_exts:
+                        continue
+
+                    raw_name = label if label else url_base
+                    if url_ext and not os.path.splitext(raw_name)[1]:
+                        raw_name = f"{raw_name}{url_ext}"
+                    expected_name = self._safe_resource_filename(base_name, raw_name)
+                    expected_path = os.path.join(root, expected_name)
+
+                    if expected_name in files_set and os.path.exists(expected_path) and os.path.getsize(expected_path) > 0:
+                        already_ok += 1
+                        continue
+
+                    if dry_run:
+                        log(f"[DRY-RUN] Faltante: {expected_name} <- {f_url}", "WARN")
+                        continue
+                    try:
+                        if self._download_resource_file(f_url, label, base_name, root):
+                            log(f"Recuperado: {expected_name}", "INFO")
+                            files_set.add(expected_name)
+                            recovered += 1
+                    except Exception as ex:
+                        log(f"No recuperable ({expected_name}): {ex}", "WARN")
+                        dead.append((root, f_url, str(ex)))
+
+        log(
+            f"✅ Auditoría DOCS completada: {renamed} renombrados (.pdf), {recovered} recuperados, "
+            f"{already_ok} ya OK, {len(dead)} caídos/irrecuperables.",
+            "INFO",
+        )
+        return {"renamed": renamed, "recovered": recovered, "already_ok": already_ok, "dead": dead}
 
 
 # =============================================================================
@@ -744,8 +2248,8 @@ class CourseProcessor:
         6. Purga final de staging local.
         """
         log(f"Iniciando procesamiento de '{self.course_title}'...", "ACTION")
-        os.makedirs(self.audios_dest, exist_ok=True)
-        os.makedirs(self.docs_dest, exist_ok=True)
+        safe_makedirs(self.audios_dest)
+        safe_makedirs(self.docs_dest)
 
         # Paso 1: Descompresión
         ArchiveExtractor.unpack_all(self.staging_dir)
@@ -807,7 +2311,7 @@ class CourseProcessor:
             out_doc = os.path.join(self.docs_dest, clean_name)
             if not os.path.exists(out_doc):
                 try:
-                    shutil.copy2(fpath, out_doc)
+                    safe_copy2(fpath, out_doc)
                     preserved_docs += 1
                 except Exception:
                     pass
@@ -815,13 +2319,15 @@ class CourseProcessor:
         # Paso 5: Reporte Per-Course
         report_path = os.path.join(self.gdrive_dest, "README_REPORTE.txt")
         try:
-            with open(report_path, "w", encoding="utf-8") as rf:
-                rf.write(f"REPORTE DE PROCESAMIENTO - MEGA-DOWNLOADER v{VERSION}\n")
-                rf.write(f"Fecha: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-                rf.write(f"Curso: {self.course_title}\n")
-                rf.write(f"Total Audios M4A Generados: {converted_audios}\n")
-                rf.write(f"Total Documentos Preservados: {preserved_docs}\n")
-                rf.write(f"Estándar: M4A 24k mono AAC + faststart\n")
+            report_txt = (
+                f"REPORTE DE PROCESAMIENTO - MEGA-DOWNLOADER v{VERSION}\n"
+                f"Fecha: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+                f"Curso: {self.course_title}\n"
+                f"Total Audios M4A Generados: {converted_audios}\n"
+                f"Total Documentos Preservados: {preserved_docs}\n"
+                "Estándar: M4A 24k mono AAC + faststart\n"
+            )
+            safe_write_file(report_path, report_txt)
         except Exception:
             pass
 
@@ -833,6 +2339,11 @@ class CourseProcessor:
             log(f"Aviso al purgar staging: {ex}", "WARN")
 
         log(f"✅ Curso '{self.course_title}' completado: {converted_audios} audios, {preserved_docs} docs.", "INFO")
+        if not self.flat and converted_audios > 0:
+            try:
+                AudioMerger.merge_course_audios(self.gdrive_dest)
+            except Exception as ex:
+                log(f"Aviso consolidando audios NotebookLM ({self.course_title}): {ex}", "WARN")
         return {
             "title": self.course_title,
             "audios": converted_audios,
@@ -872,8 +2383,8 @@ class Reprocessor:
 
         audios_dir = os.path.join(course_dir, "NOTEBOOKLM_AUDIOS")
         docs_dir = os.path.join(course_dir, "DOCS")
-        os.makedirs(audios_dir, exist_ok=True)
-        os.makedirs(docs_dir, exist_ok=True)
+        safe_makedirs(audios_dir)
+        safe_makedirs(docs_dir)
 
         # 1. Escanear inventario de medios
         aac_files = []
@@ -1058,7 +2569,7 @@ class ManifestScanner:
                     "provider": "mega"
                 })
 
-        os.makedirs(os.path.dirname(output_manifest), exist_ok=True)
+        safe_makedirs(os.path.dirname(output_manifest))
         with open(output_manifest, "w", encoding="utf-8") as jf:
             json.dump(courses, jf, indent=2, ensure_ascii=False)
 
@@ -1129,7 +2640,166 @@ def run_tests() -> int:
     assert MegaSequentialDriver.is_quota_exceeded_line("F video.mp4 (10.0 MiB)") is False
     print(f"  {GREEN}✓{RESET} MegaSequentialDriver: Parser de árbol --choose-files y detector 403 verificados.")
 
-    # Test 8: Verify ffprobe and ffmpeg availability
+    # Test 8: safe_makedirs retry on transient FUSE EIO
+    import tempfile
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory() as tmp_root:
+        target_sub = os.path.join(tmp_root, "a", "b")
+        calls = {"n": 0}
+        def flaky_makedirs(p, exist_ok=False):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise OSError(errno.EIO, "Input/output error", p)
+            Path(p).mkdir(parents=True, exist_ok=exist_ok)
+        with patch("os.makedirs", side_effect=flaky_makedirs):
+            safe_makedirs(target_sub, retries=4, delay=0.01)
+        assert calls["n"] == 3 and os.path.isdir(target_sub)
+    print(f"  {GREEN}✓{RESET} safe_makedirs: Reintento resiliente ante EIO transitorio verificado.")
+
+    # Test 9: PlatziDriver canonical YYYY-MM naming & course_id rename-resilient lookup
+    with tempfile.TemporaryDirectory() as tmp_platzi:
+        drv_stub = PlatziDriver.__new__(PlatziDriver)
+        drv_stub.dest_base = tmp_platzi
+        drv_stub.cursos_dir = os.path.join(tmp_platzi, "CURSOS")
+        drv_stub.index_path = os.path.join(tmp_platzi, "platzi_index.json")
+        idx_data = {"courses": {}, "catalog": {}}
+        c_info = {"course_id": "2105", "title": "Curso de Educación Financiera", "year_month": "2020-12"}
+        dest_new = drv_stub._resolve_course_dest(c_info, {})
+        assert dest_new == os.path.join(tmp_platzi, "_CURSOS_SUELTOS", "2020-12_Curso de Educación Financiera")
+        dest_ruta = drv_stub._resolve_course_dest(c_info, {}, parent_dir=os.path.join(tmp_platzi, "Finanzas", "01_Ruta"))
+        assert dest_ruta == os.path.join(tmp_platzi, "Finanzas", "01_Ruta", "2020-12_Curso de Educación Financiera")
+        renamed_dir = os.path.join(tmp_platzi, "MIS_CURSOS", "Finanzas Renombrado")
+        os.makedirs(renamed_dir, exist_ok=True)
+        with open(os.path.join(renamed_dir, ".platzi_course.json"), "w", encoding="utf-8") as mf:
+            json.dump({"course_id": "2105", "title": "Curso de Educación Financiera"}, mf)
+        found_map = drv_stub._scan_existing_courses(idx_data)
+        assert found_map.get("2105") == renamed_dir
+        assert drv_stub._resolve_course_dest(c_info, found_map) == renamed_dir
+        assert PlatziDriver._resolve_videos_module_dir("/tmp/VIDEOS", 1, "Intro", 3) == "/tmp/VIDEOS/01_Intro"
+        assert PlatziDriver._resolve_videos_module_dir("/tmp/VIDEOS", 1, "Intro", 1) == "/tmp/VIDEOS"
+    # Test 9b: PlatziDriver.fetch_html retry on HTTP 429
+    class _FakeResp:
+        def __init__(self, code, text="", headers=None):
+            self.status_code = code
+            self.text = text
+            self.headers = headers or {}
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+    drv_http = PlatziDriver.__new__(PlatziDriver)
+    http_calls = {"n": 0}
+    class _FakeSession:
+        def get(self, *a, **kw):
+            http_calls["n"] += 1
+            if http_calls["n"] == 1:
+                return _FakeResp(429, headers={"Retry-After": "0"})
+            return _FakeResp(200, text="<html>ok</html>")
+    drv_http.session = _FakeSession()
+    with patch("time.sleep", return_value=None):
+        assert drv_http.fetch_html("https://platzi.com/test") == "<html>ok</html>"
+    assert http_calls["n"] == 2
+    sample_rsc = '{"id":2166,"title":"Curso Intro","url":"/cursos/intro-finanzas/","content_duration":2,"launch_date":"2020-12-21T17:00:00-05:00"}'
+    extracted = PlatziDriver._extract_ruta_courses_meta(sample_rsc)
+    assert extracted["/cursos/intro-finanzas"]["course_id"] == "2166" and extracted["/cursos/intro-finanzas"]["year_month"] == "2020-12"
+
+    # Test 9c: _safe_resource_filename preserves .pdf on >120-char names & no trailing spaces
+    long_pdf = "Identificación de atributos para la\ngestión del branding semiótico de marcas\nautomotrices en la región transfronteriza Ciudad Juárez-El Paso.pdf"
+    safe_pdf = PlatziDriver._safe_resource_filename("02_04_Los 5 pasos de Kotler hacia la decisión de compra", long_pdf)
+    assert safe_pdf.endswith(".pdf"), f"Missing .pdf extension: {safe_pdf}"
+    assert not safe_pdf[:-4].endswith(" "), f"Trailing space before .pdf: {safe_pdf}"
+    assert len(safe_pdf) <= 210
+
+    # Test 9d: _download_resource_file validates %PDF-, retries 429, infers ext, & skips default_thumb
+    with tempfile.TemporaryDirectory() as tmp_docs:
+        drv_res = PlatziDriver.__new__(PlatziDriver)
+        drv_res.USER_AGENT = PlatziDriver.USER_AGENT
+        class _FakeBinaryResp:
+            def __init__(self, code, content=b"", headers=None):
+                self.status_code = code
+                self.content = content
+                self.headers = headers or {}
+                self.text = ""
+        res_calls = {"n": 0}
+        class _FakeBinarySession:
+            def get(self, url, **kw):
+                res_calls["n"] += 1
+                if "bad_html" in url:
+                    return _FakeBinaryResp(200, b"<html><body>Login</body></html>", {"Content-Type": "text/html"})
+                if res_calls["n"] == 1:
+                    return _FakeBinaryResp(429, b"", {"Retry-After": "0"})
+                return _FakeBinaryResp(200, b"%PDF-1.4\n%fake-pdf\n", {"Content-Type": "application/pdf"})
+        drv_res.session = _FakeBinarySession()
+        with patch("time.sleep", return_value=None):
+            ok_pdf = drv_res._download_resource_file("https://static.platzi.com/media/public/uploads/guia_123", "Guia sin ext", "01_01_Clase", tmp_docs)
+            assert ok_pdf is True and res_calls["n"] == 2
+            assert os.path.exists(os.path.join(tmp_docs, "01_01_Clase_Guia sin ext.pdf"))
+            try:
+                drv_res._download_resource_file("https://static.platzi.com/media/public/uploads/bad_html.pdf", "bad.pdf", "01_02_Clase", tmp_docs)
+                assert False, "Expected RuntimeError for HTML pretending to be PDF"
+            except RuntimeError:
+                pass
+        _, ext_urls = drv_res._extract_lesson_resources("", "https://static.platzi.com/media/uploads/default_thumb_fbd8569531.png https://static.platzi.com/media/public/uploads/real.pdf")
+        assert ext_urls == ["https://static.platzi.com/media/public/uploads/real.pdf"]
+
+    # Test 9e: _save_index atomic merge preserves concurrent entries
+    with tempfile.TemporaryDirectory() as tmp_idx_dir:
+        idx_file = os.path.join(tmp_idx_dir, "platzi_index.json")
+        with open(idx_file, "w", encoding="utf-8") as f:
+            json.dump({"courses": {"100": {"title": "Previo"}}, "catalog": {}}, f)
+        drv_idx = PlatziDriver.__new__(PlatziDriver)
+        drv_idx.index_path = idx_file
+        drv_idx._save_index({"courses": {"200": {"title": "Nuevo"}}, "catalog": {}})
+        merged_idx = json.load(open(idx_file, "r", encoding="utf-8"))
+        assert "100" in merged_idx["courses"] and "200" in merged_idx["courses"]
+
+    # Test 9f: _extract_lesson_m3u8 strips RSC chunk boundary artifact & _select_lowest_hls_variant falls back on 500
+    drv_m3u8 = PlatziDriver.__new__(PlatziDriver)
+    drv_m3u8.USER_AGENT = PlatziDriver.USER_AGENT
+    rsc_dirty = 'prefix https://api.platzi.com/mdstrm/v1/video/abc123.m3u8?subtitles=W3t9XQ==b8:["$","div"]'
+    clean_extracted = drv_m3u8._extract_lesson_m3u8("/cursos/x/y/", html="", joined=rsc_dirty)
+    assert clean_extracted == "https://api.platzi.com/mdstrm/v1/video/abc123.m3u8?subtitles=W3t9XQ==", f"Got {clean_extracted}"
+
+    class _FakeM3u8Resp:
+        def __init__(self, code, text=""):
+            self.status_code = code
+            self.text = text
+            self.headers = {}
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+    class _FakeM3u8Session:
+        def get(self, url, **kw):
+            if "subtitles=" in url:
+                return _FakeM3u8Resp(500)
+            return _FakeM3u8Resp(200, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=640x360\nlow.m3u8\n")
+    drv_m3u8.session = _FakeM3u8Session()
+    with patch("time.sleep", return_value=None):
+        chosen_var = drv_m3u8._select_lowest_hls_variant("https://api.platzi.com/mdstrm/v1/video/abc123.m3u8?subtitles=bad")
+    assert chosen_var == "https://api.platzi.com/mdstrm/v1/video/low.m3u8"
+
+    # Test 9g: PlatziDriver.repair_docs renames truncated PDF and recovers missing PDF
+    with tempfile.TemporaryDirectory() as tmp_rep:
+        docs_sub = os.path.join(tmp_rep, "Curso_Test", "DOCS")
+        os.makedirs(docs_sub, exist_ok=True)
+        trunc_path = os.path.join(docs_sub, "01_01_Clase_Titulo largo ")
+        with open(trunc_path, "wb") as tf:
+            tf.write(b"%PDF-1.4\n%test\n")
+        with open(os.path.join(docs_sub, "01_01_Clase.md"), "w", encoding="utf-8") as mf:
+            mf.write("# 01_01_Clase\n\n## Recursos y enlaces adjuntos\n- [Guia.pdf](https://static.platzi.com/media/public/uploads/guia_ok.pdf)\n\n---\n")
+        drv_rep = PlatziDriver.__new__(PlatziDriver)
+        drv_rep.USER_AGENT = PlatziDriver.USER_AGENT
+        class _FakeRepSession:
+            def get(self, url, **kw):
+                return _FakeBinaryResp(200, b"%PDF-1.4\n%recovered\n", {"Content-Type": "application/pdf"})
+        drv_rep.session = _FakeRepSession()
+        rep_res = drv_rep.repair_docs(tmp_rep)
+        assert rep_res["renamed"] == 1 and rep_res["recovered"] == 1
+        assert os.path.exists(os.path.join(docs_sub, "01_01_Clase_Titulo largo.pdf"))
+        assert os.path.exists(os.path.join(docs_sub, "01_01_Clase_Guia.pdf"))
+
+    print(f"  {GREEN}✓{RESET} PlatziDriver: Biblioteca CURSOS/YYYY-MM_, subcarpetas de módulo, retry 429, PDF shield y merge index verificados.")
+
+    # Test 10: Verify ffprobe and ffmpeg availability
     try:
         subprocess.run(["ffmpeg", "-version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         subprocess.run(["ffprobe", "-version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
@@ -1137,6 +2807,32 @@ def run_tests() -> int:
     except Exception as ex:
         print(f"  {RED}✗ Error verificando binarios ffmpeg: {ex}{RESET}")
         return 1
+
+    # Test 11: AudioMerger concatenates M4A without touching originals & respects limits
+    with tempfile.TemporaryDirectory() as tmp_merge:
+        c_dir = os.path.join(tmp_merge, "2024-01_Curso Demo")
+        a_dir = os.path.join(c_dir, "NOTEBOOKLM_AUDIOS")
+        os.makedirs(a_dir, exist_ok=True)
+        for idx in (1, 2):
+            out_a = os.path.join(a_dir, f"01_0{idx}_Clase_{idx}.m4a")
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "2", "-c:a", "aac", "-b:a", "24k", out_a],
+                check=True,
+            )
+        m_res = AudioMerger.merge_course_audios(c_dir)
+        assert m_res["parts"] == 1 and m_res["files"] == 2 and not m_res["skipped"]
+        comp_dir = os.path.join(c_dir, "NOTEBOOKLM_COMPLETO")
+        assert os.path.isfile(os.path.join(comp_dir, "2024-01_Curso Demo_COMPLETO.m4a"))
+        assert os.path.isfile(os.path.join(comp_dir, "INDICE_TIMESTAMPS.txt"))
+        assert Transcoder.get_duration(os.path.join(comp_dir, "2024-01_Curso Demo_COMPLETO.m4a")) >= 3.5
+        # Idempotent skip
+        m_skip = AudioMerger.merge_course_audios(c_dir)
+        assert m_skip["skipped"] is True
+        # Force multi-part split with tiny max_hours
+        m_split = AudioMerger.merge_course_audios(c_dir, max_hours=0.0006, force=True)
+        assert m_split["parts"] == 2
+        assert len(os.listdir(a_dir)) == 2  # Individuales intactos
+        print(f"  {GREEN}✓{RESET} AudioMerger: Consolidado NotebookLM Free, timestamps, idempotencia y split verificados.")
 
     print(f"\n{BOLD}{GREEN}TODAS LAS PRUEBAS UNITARIAS PASARON EXITOSAMENTE (Exit Code: 0).{RESET}\n")
     return 0
@@ -1183,6 +2879,30 @@ def main():
     # Comando 6: status
     subparsers.add_parser("status", help="Muestra el estado del almacenamiento NVMe y Google Drive.")
 
+    # Comando 7: platzi
+    p_platzi = subparsers.add_parser("platzi", help="Descarga home, escuela, ruta o curso de Platzi deduplicado por course_id en CURSOS/YYYY-MM_<Título>.")
+    p_platzi.add_argument("link", help="URL de Platzi (/home/, /escuela/..., /ruta/... o /cursos/...).")
+    p_platzi.add_argument("--cookies", "-c", default=DEFAULT_PLATZI_COOKIES, help="Ruta a cookies.json de Platzi.")
+    p_platzi.add_argument("--dest", "-d", default=DEFAULT_PLATZI_DEST, help="Carpeta raíz destino en OneDrive.")
+    p_platzi.add_argument("--no-videos", action="store_true", help="Guardar solo audios NotebookLM (.m4a) sin conservar los .mp4.")
+    p_platzi.add_argument("--max-height", type=int, default=None, help="Re-codifica el video a esta altura máxima (ej: 360) con libx264 -crf 28 para ahorrar más espacio.")
+    p_platzi.add_argument("--limit", type=int, default=None, help="Límite de cursos a descargar (útil para piloto).")
+    p_platzi.add_argument("--catalog-only", action="store_true", help="Genera CATALOGO_PLATZI.md y platzi_index.json sin descargar videos ni audios.")
+    p_platzi.add_argument("--recheck", action="store_true", help="Fuerza re-verificación clase por clase en cursos ya completados.")
+
+    # Comando 8: platzi-repair-docs
+    p_rep = subparsers.add_parser("platzi-repair-docs", help="Audita DOCS/ existentes, repara PDFs sin extensión y reintenta recursos faltantes.")
+    p_rep.add_argument("dir", nargs="*", help="Carpeta raíz o curso de Platzi a auditar.")
+    p_rep.add_argument("--cookies", "-c", default=DEFAULT_PLATZI_COOKIES, help="Ruta a cookies.json de Platzi.")
+    p_rep.add_argument("--dry-run", action="store_true", help="Solo reporta qué falta o se renombraría sin modificar archivos.")
+
+    # Comando 9: merge-audios
+    p_merge = subparsers.add_parser("merge-audios", help="Consolida NOTEBOOKLM_AUDIOS/ de cursos en 1 (o N) fuentes seguras para NotebookLM Free.")
+    p_merge.add_argument("dir", nargs="*", help="Carpeta raíz o curso a consolidar.")
+    p_merge.add_argument("--max-mb", type=int, default=AudioMerger.DEFAULT_MAX_MB, help="Peso máximo por parte en MB (default: 180).")
+    p_merge.add_argument("--max-hours", type=float, default=AudioMerger.DEFAULT_MAX_HOURS, help="Duración máxima por parte en horas (default: 16.0).")
+    p_merge.add_argument("--force", action="store_true", help="Regenera consolidados aunque ya existan.")
+
     # Flags globales de compatibilidad directa
     parser.add_argument("--test", action="store_true", help="Ejecuta el arnés de pruebas unitarias físicas embebido.")
     parser.add_argument("--reprocess-dir", help="Alias directo para --reprocess.")
@@ -1199,6 +2919,11 @@ def main():
     if args.command == "url":
         provider = ProviderDriver.detect_provider(args.link)
         title = args.title or os.path.basename(args.dest.rstrip("/"))
+
+        if provider == "platzi":
+            driver = PlatziDriver(dest_base=args.dest)
+            driver.run(args.link)
+            sys.exit(0)
 
         if provider == "mega" and getattr(args, "sequential", False):
             rc = MegaSequentialDriver.process_sequential(
@@ -1242,6 +2967,30 @@ def main():
         cnt, freed = Sanitizer.purge_garbage_transcripts(args.dir, dry_run=args.dry_run)
         action_word = "Simulados para purga" if args.dry_run else "Purgados físicamente"
         log(f"✅ {action_word}: {cnt} archivos ({freed / (1024 * 1024):.2f} MB liberados).", "INFO")
+
+    elif args.command == "platzi":
+        driver = PlatziDriver(
+            cookies_path=args.cookies,
+            dest_base=args.dest,
+            keep_videos=not args.no_videos,
+            limit_courses=args.limit,
+            max_height=args.max_height,
+            catalog_only=args.catalog_only,
+            recheck=args.recheck,
+        )
+        driver.run(args.link)
+
+    elif args.command == "platzi-repair-docs":
+        target_dir = " ".join(args.dir).strip() if args.dir else DEFAULT_PLATZI_DEST
+        driver = PlatziDriver(cookies_path=args.cookies, dest_base=target_dir)
+        driver.repair_docs(target_dir, dry_run=args.dry_run)
+
+    elif args.command == "merge-audios":
+        target_dir = " ".join(args.dir).strip() if args.dir else DEFAULT_PLATZI_DEST
+        if os.path.isdir(os.path.join(target_dir, "NOTEBOOKLM_AUDIOS")):
+            AudioMerger.merge_course_audios(target_dir, max_mb=args.max_mb, max_hours=args.max_hours, force=args.force)
+        else:
+            AudioMerger.merge_tree(target_dir, max_mb=args.max_mb, max_hours=args.max_hours, force=args.force)
 
     elif args.command == "status":
         print(f"\n{BOLD}{CYAN}=== ESTADO DEL ALMACENAMIENTO (FUSE SHIELD) ==={RESET}")

@@ -1,4 +1,4 @@
-# 🚀 MANUAL OFICIAL: MEGA-DOWNLOADER (v1.2.0)
+# 🚀 MANUAL OFICIAL: MEGA-DOWNLOADER (v1.3.0)
 
 > **Motor Soberano Universal de Descarga, Conversión de Audio Speech y Extracción de Medios para Google NotebookLM Pro bajo Gobernanza Supreme Directive v8.5, meta-script & CoHaLo Engineering.**
 
@@ -142,3 +142,51 @@ nlm-tutor ingest "/var/www/baiosfera/CURSOS/CENOF/MiCurso" --setup
   mega-downloader --test
   ```
 * **Git SSoT**: La versión canónica reside en `/var/www/zerops-astrobranding/scripts/mega_downloader.py`.
+
+---
+
+## 🎓 Modo Platzi.com (Home / Escuela / Ruta / Curso — v1.3.0)
+
+100% Python autónomo (no usa `agy` ni consume tokens de LLM). Lee las cookies de `/var/www/onedrive/PLATZI/cookies.json`, selecciona automáticamente la **mínima resolución HLS**, usa `/var/www/localstorage/platzi_staging` solo como staging efímero por clase (purga inmediata al terminar cada clase), y guarda cada curso **una sola vez** (deduplicado por `course_id`) en:
+
+- `/var/www/onedrive/PLATZI/<Escuela>/<01_Ruta>/YYYY-MM_<Título del Curso>/` (con `VIDEOS/01_<Módulo>/...` si tiene múltiples módulos, `NOTEBOOKLM_AUDIOS/` y `DOCS/` planos, y `.platzi_course.json`). Si un curso se repite en otra ruta/escuela, deja un puntero `[EN_OTRA_RUTA] ...txt` sin duplicar archivos. Los cursos sueltos van a `_CURSOS_SUELTOS/`.
+- `/var/www/onedrive/PLATZI/CATALOGO_PLATZI.md` (mapa de escuelas y rutas apuntando a `CURSOS/` sin duplicar archivos).
+
+Si renombrás o movés una carpeta de curso dentro de `/var/www/onedrive/PLATZI/`, `.platzi_course.json` permite encontrarla igual por `course_id` sin volver a descargar.
+
+### Comandos Directos (desde tu terminal)
+```bash
+# 1. Descargar todas las escuelas desde /home/ (deduplicado por course_id)
+mega-downloader platzi https://platzi.com/home/ --max-height 360
+
+# 2. Descargar un curso específico (incluso sueltos/antiguos fuera de rutas)
+mega-downloader platzi https://platzi.com/cursos/finanzas/ --max-height 360
+
+# 3. Descargar una ruta completa
+mega-downloader platzi https://platzi.com/ruta/fundamentos-de-finanzas-personales-y-corporativas/ --max-height 360
+
+# 4. Descargar una escuela completa
+mega-downloader platzi https://platzi.com/escuela/finanzas/ --max-height 360
+
+# Opciones útiles:
+#   --cookies /ruta/cookies.json   (default: /var/www/onedrive/PLATZI/cookies.json)
+#   --dest /var/www/onedrive/PLATZI (default)
+#   --no-videos                    (guarda solo audios .m4a para NotebookLM)
+#   --max-height 360               (re-codifica a máximo 360p con libx264 -crf 28 para ahorrar más espacio)
+#   --limit N                      (limita a N cursos para pruebas)
+#   --catalog-only                 (genera CATALOGO_PLATZI.md sin descargar videos/audios)
+#   --recheck                      (fuerza re-verificación clase por clase en cursos ya completados)
+
+# 5. Auditar/recuperar PDFs y documentos faltantes en cursos ya descargados
+mega-downloader platzi-repair-docs "/var/www/onedrive/PLATZI" --dry-run
+mega-downloader platzi-repair-docs "/var/www/onedrive/PLATZI"
+
+# 6. Consolidar audios para NotebookLM Free (<=180 MB y <=16 h por parte, con timestamps)
+mega-downloader merge-audios "/var/www/onedrive/PLATZI"
+# Opciones: --max-mb 180  --max-hours 16.0  --force
+```
+
+### Reanudación Idempotente y Consolidación NotebookLM Free
+- **Salto O(1) por índice**: `mega-downloader platzi` usa `platzi_index.json` (con lock concurrente `fcntl.flock`) y `README_REPORTE.txt` para saltar cursos ya completados con 0 requests HTTP; en cursos incompletos saltea clases que ya tienen su `.m4a`/`.mp4` sin consultar HTML/APIs (evita HTTP 429). Usá `--recheck` si querés re-verificar clase por clase.
+- **Blindaje PDF y FUSE**: preserva extensiones en nombres largos (`_safe_resource_filename`), valida cabecera `%PDF-`, aísla descargas externas de cookies/headers de Platzi, filtra `default_thumb_*.png` y reintenta escrituras/copias ante `EIO` transitorio en OneDrive FUSE.
+- **Consolidado `NOTEBOOKLM_COMPLETO/`**: al finalizar cada curso (o ejecutando `merge-audios`), concatena los `.m4a` individuales en 1 fuente (o partes de máx. 180 MB / 16 h) sin recodificar (`-c copy`), generando `INDICE_TIMESTAMPS.txt` y dejando intactos los audios individuales en `NOTEBOOKLM_AUDIOS/`.

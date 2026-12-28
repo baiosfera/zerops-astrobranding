@@ -142,3 +142,31 @@ nlm-tutor ingest "/var/www/baiosfera/CURSOS/CENOF/MiCurso" --setup
   mega-downloader --test
   ```
 * **Git SSoT**: La versión canónica reside en `/var/www/zerops-astrobranding/scripts/mega_downloader.py`.
+
+---
+
+## 🎓 Modo Platzi.com (Escuela / Ruta / Curso — v1.3.0)
+
+100% Python autónomo (no usa `agy` ni consume tokens de LLM). Lee las cookies de `/var/www/onedrive/PLATZI/cookies.json`, selecciona automáticamente la **mínima resolución HLS** (`360p`), usa `/var/www/localstorage/platzi_staging` solo como staging efímero por clase (purga inmediata al terminar cada clase), y guarda ordenados `VIDEOS/` (`.mp4`) + `NOTEBOOKLM_AUDIOS/` (`.m4a` `24k` mono AAC + `faststart`) en `/var/www/onedrive/PLATZI/`.
+
+### Comandos Directos (desde tu terminal)
+```bash
+# 1. Descargar un curso específico
+mega-downloader platzi https://platzi.com/cursos/finanzas-ai/
+
+# 2. Descargar una ruta completa (cursos numerados 01_..., 02_...)
+mega-downloader platzi https://platzi.com/ruta/fundamentos-de-finanzas-personales-y-corporativas/
+
+# 3. Descargar una escuela completa (rutas y cursos ordenados)
+mega-downloader platzi https://platzi.com/escuela/finanzas/
+
+# Opciones útiles:
+#   --cookies /ruta/cookies.json   (default: /var/www/onedrive/PLATZI/cookies.json)
+#   --dest /var/www/onedrive/PLATZI (default)
+#   --no-videos                    (guarda solo audios .m4a para NotebookLM)
+#   --max-height 360               (re-codifica a máximo 360p con libx264 -crf 28 para ahorrar más espacio)
+#   --limit N                      (limita a N cursos para pruebas)
+```
+
+### Reanudación Idempotente
+Si cortás el proceso con `Ctrl+C` o se apaga `zcp`, volvés a correr el mismo comando: `mega-downloader platzi` detecta los `.mp4` y `.m4a` ya existentes (`> 1 KB`) y salta directo a las clases pendientes.
