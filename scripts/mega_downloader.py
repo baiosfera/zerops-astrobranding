@@ -1022,7 +1022,7 @@ class PlatziDriver:
         index_path: str = "/var/www/localstorage/platzi_index.json",
         catalog_only: bool = False,
         recheck: bool = False,
-        sub_lang: Optional[str] = "es",
+        sub_lang: Optional[str] = None,
     ):
         import requests
         self.cookies_path = cookies_path
@@ -3186,6 +3186,7 @@ def run_tests() -> int:
         with open(os.path.join(tmp_ruta, "CATALOGO_PLATZI.md"), "r", encoding="utf-8") as cf:
             cat_txt = cf.read()
         assert "Curso de Portugués para Hispanohablantes" in cat_txt and "[2019-01]" in cat_txt and "Curso 1477" not in cat_txt
+        assert drv_ruta.sub_lang is None
 
     print(f"  {GREEN}✓{RESET} PlatziDriver: Biblioteca CURSOS/YYYY-MM_, subcarpetas de módulo, retry 429, PDF shield y merge index verificados.")
 
@@ -3279,7 +3280,7 @@ def main():
     p_platzi.add_argument("--limit", type=int, default=None, help="Límite de cursos a descargar (útil para piloto).")
     p_platzi.add_argument("--catalog-only", action="store_true", help="Genera CATALOGO_PLATZI.md y platzi_index.json sin descargar videos ni audios.")
     p_platzi.add_argument("--recheck", action="store_true", help="Fuerza re-verificación clase por clase en cursos ya completados.")
-    p_platzi.add_argument("--sub-lang", default="es", help="Idioma de subtítulos HLS a embeber en .mp4 y guardar como .srt (default: es).")
+    p_platzi.add_argument("--sub-lang", default=None, help="Idioma de subtítulos HLS a embeber en .mp4 y guardar como .srt (ej: es para English Academy o Portugués; por defecto desactivado).")
     p_platzi.add_argument("--no-subs", action="store_true", help="Desactiva la descarga e incrustación de subtítulos en los videos.")
 
     # Comando 8: platzi-repair-docs
