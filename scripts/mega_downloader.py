@@ -1014,7 +1014,7 @@ class PlatziDriver:
         self,
         cookies_path: str = DEFAULT_PLATZI_COOKIES,
         dest_base: str = DEFAULT_PLATZI_DEST,
-        staging_base: str = "/var/www/localstorage/platzi_staging",
+        staging_base: str = "/tmp/platzi_staging",
         keep_videos: bool = True,
         limit_courses: Optional[int] = None,
         max_height: Optional[int] = None,
@@ -1805,7 +1805,7 @@ class PlatziDriver:
             self._write_course_meta(course_dest, info, index_data)
 
         course_slug = Normalizer.sanitize_slug(course_title)
-        stage_dir = os.path.join(self.staging_base, course_slug)
+        stage_dir = os.path.join(self.staging_base, f"{course_slug}_{os.getpid()}")
         safe_makedirs(stage_dir)
 
         log(f"Curso Platzi: '{course_title}' ({len(modules)} módulos) -> {course_dest}", "ACTION")
