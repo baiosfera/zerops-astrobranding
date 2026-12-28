@@ -1788,7 +1788,7 @@ class PlatziDriver:
         info: Optional[Dict[str, Any]] = None,
         index_data: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        if info is None:
+        if info is None or "modules" not in info:
             info = self.parse_course(course_url)
         course_id = info.get("course_id")
         course_title = info["title"]
@@ -2007,7 +2007,7 @@ class PlatziDriver:
             if embedded_meta:
                 cid_emb = str(embedded_meta.get("course_id") or "")
                 cm_cached = (index_data.get("courses") or {}).get(cid_emb) or {}
-                if cm_cached.get("year_month"):
+                if self.catalog_only and cm_cached.get("year_month"):
                     c_info = dict(embedded_meta)
                     c_info["year_month"] = cm_cached["year_month"]
                     c_info["launch_date"] = cm_cached.get("launch_date", "")
