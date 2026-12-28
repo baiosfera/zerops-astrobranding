@@ -175,7 +175,8 @@ mega-downloader platzi https://platzi.com/escuela/finanzas/ --max-height 360
 #   --max-height 360               (re-codifica a máximo 360p con libx264 -crf 28 para ahorrar más espacio)
 #   --limit N                      (limita a N cursos para pruebas)
 #   --catalog-only                 (genera CATALOGO_PLATZI.md sin descargar videos/audios)
-#   --recheck                      (fuerza re-verificación clase por clase en cursos ya completados)
+#   --recheck                      (entra a cursos ya completados para bajar videos/audios/docs faltantes)
+#   --sub-lang es                  (descarga subtítulos .srt y los incrusta en .mp4; por defecto desactivado, usar solo en English Academy o Portugués)
 
 # 5. Auditar/recuperar PDFs y documentos faltantes en cursos ya descargados
 mega-downloader platzi-repair-docs "/var/www/onedrive/PLATZI" --dry-run
@@ -187,6 +188,9 @@ mega-downloader merge-audios "/var/www/onedrive/PLATZI"
 ```
 
 ### Reanudación Idempotente y Consolidación NotebookLM Free
-- **Salto O(1) por índice**: `mega-downloader platzi` usa `platzi_index.json` (con lock concurrente `fcntl.flock`) y `README_REPORTE.txt` para saltar cursos ya completados con 0 requests HTTP; en cursos incompletos saltea clases que ya tienen su `.m4a`/`.mp4` sin consultar HTML/APIs (evita HTTP 429). Usá `--recheck` si querés re-verificar clase por clase.
+- **Salto O(1) por índice**: `mega-downloader platzi` usa `platzi_index.json` (con lock concurrente `fcntl.flock`) y `README_REPORTE.txt` para saltar cursos ya completados con 0 requests HTTP; en cursos incompletos saltea clases que ya tienen su `.m4a`/`.mp4` sin consultar HTML/APIs (evita HTTP 429).
+- **Cuándo usar `--recheck` (y cuándo NO)**:
+  - **Úsalo** cuando ya descargaste un curso/ruta/escuela con `--no-videos` (ya tiene `README_REPORTE.txt` y audios `.m4a`) y ahora querés agregar los `.mp4` (ej. `--max-height 360 --recheck`), o si sospechás que un curso quedó con clases/docs incompletos.
+  - **NO lo uses** en corridas normales para ver si salieron cursos nuevos en una escuela: sin `--recheck` el script salta los cursos ya completados al instante sin hacer peticiones HTML ni disparar `HTTP 429`.
 - **Blindaje PDF y FUSE**: preserva extensiones en nombres largos (`_safe_resource_filename`), valida cabecera `%PDF-`, aísla descargas externas de cookies/headers de Platzi, filtra `default_thumb_*.png` y reintenta escrituras/copias ante `EIO` transitorio en OneDrive FUSE.
 - **Consolidado `NOTEBOOKLM_COMPLETO/`**: al finalizar cada curso (o ejecutando `merge-audios`), concatena los `.m4a` individuales en 1 fuente (o partes de máx. 180 MB / 16 h) sin recodificar (`-c copy`), generando `INDICE_TIMESTAMPS.txt` y dejando intactos los audios individuales en `NOTEBOOKLM_AUDIOS/`.

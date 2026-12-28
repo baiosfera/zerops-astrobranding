@@ -1098,8 +1098,8 @@ class PlatziDriver:
         import requests
         retry_codes = {429, 500, 502, 503, 504}
         req_timeout = (8, timeout)
-        if use_session and (time.time() - getattr(self, "_last_429_ts", 0.0)) < 60:
-            time.sleep(1.5)
+        if use_session and (time.time() - getattr(self, "_last_429_ts", 0.0)) < 90:
+            time.sleep(2.5)
         last_exc: Optional[Exception] = None
         for attempt in range(1, max_retries + 1):
             try:
@@ -2074,7 +2074,7 @@ class PlatziDriver:
                     html_cache = None
                     joined_cache = None
                     html_rate_limited = False
-                    if not os.path.exists(doc_md) or self.recheck:
+                    if (not os.path.exists(doc_md)) or (self.recheck and (not video_ready or not audio_ready)):
                         try:
                             time.sleep(0.35)
                             html_cache = self.fetch_html(mat_url)
@@ -3187,6 +3187,33 @@ def run_tests() -> int:
             cat_txt = cf.read()
         assert "Curso de Portugués para Hispanohablantes" in cat_txt and "[2019-01]" in cat_txt and "Curso 1477" not in cat_txt
         assert drv_ruta.sub_lang is None
+
+    # Test 9l: download_course con recheck=True no re-consulta HTML si video, audio y doc_md ya existen
+    with tempfile.TemporaryDirectory() as tmp_rec:
+        drv_rec = PlatziDriver.__new__(PlatziDriver)
+        drv_rec.USER_AGENT = PlatziDriver.USER_AGENT
+        drv_rec.staging_base = tmp_rec
+        drv_rec.keep_videos = False
+        drv_rec.recheck = True
+        drv_rec.max_height = None
+        drv_rec.sub_lang = None
+        drv_rec.dest_base = tmp_rec
+        c_dest = os.path.join(tmp_rec, "CursoTest")
+        os.makedirs(os.path.join(c_dest, "NOTEBOOKLM_AUDIOS"), exist_ok=True)
+        os.makedirs(os.path.join(c_dest, "DOCS"), exist_ok=True)
+        with open(os.path.join(c_dest, "NOTEBOOKLM_AUDIOS", "01_01_Clase 1.m4a"), "wb") as f:
+            f.write(b"0" * 2048)
+        with open(os.path.join(c_dest, "DOCS", "01_01_Clase 1.md"), "w", encoding="utf-8") as f:
+            f.write("# ok")
+        html_calls = []
+        drv_rec.fetch_html = lambda u: html_calls.append(u) or ""
+        drv_rec._save_lesson_resources = lambda *a, **kw: 0
+        drv_rec.download_course(
+            "https://platzi.com/cursos/demo/",
+            c_dest,
+            info={"course_id": "1", "title": "CursoTest", "modules": [{"title": "Mod", "materials": [{"id": 1, "title": "Clase 1", "material_type": "video", "url": "/cursos/demo/c1/"}]}]},
+        )
+        assert len(html_calls) == 0, f"Expected 0 HTML calls, got {html_calls}"
 
     print(f"  {GREEN}✓{RESET} PlatziDriver: Biblioteca CURSOS/YYYY-MM_, subcarpetas de módulo, retry 429, PDF shield y merge index verificados.")
 
