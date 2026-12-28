@@ -2132,6 +2132,14 @@ class PlatziDriver:
                         cid, c_info = _index_course_meta(c_url, embedded_meta=ruta_meta.get(norm_p))
                         if cid:
                             resolved_cids.append(cid)
+                            if c_info and cid not in index_data["courses"]:
+                                index_data["courses"][cid] = {
+                                    "path": existing_courses.get(cid, ""),
+                                    "title": c_info.get("title") or f"Curso {cid}",
+                                    "launch_date": c_info.get("launch_date", ""),
+                                    "year_month": c_info.get("year_month", ""),
+                                    "url": c_info.get("url", c_url),
+                                }
                         if self.catalog_only:
                             done_courses += 1
                             continue
