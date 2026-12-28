@@ -1334,7 +1334,7 @@ class PlatziDriver:
             }
             self._save_index(index_data)
 
-    def _render_catalog_md(self, index_data: Dict[str, Any], filename: str = "CATALOGO_PLATZI.md") -> None:
+    def _render_catalog_md(self, index_data: Dict[str, Any], filename: str = "CATALOGO_PLATZI.md", include_unlisted: bool = True) -> None:
         catalog = index_data.get("catalog") or {}
         courses_map = index_data.get("courses") or {}
         if not catalog and not courses_map:
@@ -1364,7 +1364,7 @@ class PlatziDriver:
             (str(cid), cm)
             for cid, cm in courses_map.items()
             if str(cid) not in in_catalog_cids and isinstance(cm, dict) and cm.get("path")
-        ]
+        ] if include_unlisted else []
         if unlisted:
             unlisted.sort(key=lambda x: (x[1].get("year_month") or "0000-00", x[1].get("title") or ""), reverse=True)
             lines.append("## Cursos Sueltos (Fuera de Escuelas/Rutas)")
@@ -2006,13 +2006,19 @@ class PlatziDriver:
             norm_u = urllib.parse.urlparse(c_url).path.rstrip("/")
             if embedded_meta:
                 cid_emb = str(embedded_meta.get("course_id") or "")
-                if self.catalog_only or (cid_emb and cid_emb in existing_courses and _is_course_completed(existing_courses[cid_emb])):
+                cm_cached = (index_data.get("courses") or {}).get(cid_emb) or {}
+                if cm_cached.get("year_month"):
+                    c_info = dict(embedded_meta)
+                    c_info["year_month"] = cm_cached["year_month"]
+                    c_info["launch_date"] = cm_cached.get("launch_date", "")
+                    return cid_emb, c_info
+                if (embedded_meta.get("year_month") and self.catalog_only) or (cid_emb and cid_emb in existing_courses and _is_course_completed(existing_courses[cid_emb])):
                     c_info: Optional[Dict[str, Any]] = dict(embedded_meta)
                     return cid_emb, c_info
             if norm_u in url_to_cid:
                 cid_cached = url_to_cid[norm_u]
-                if self.catalog_only or (cid_cached in existing_courses and _is_course_completed(existing_courses[cid_cached])):
-                    cm = index_data["courses"].get(cid_cached) or {}
+                cm = index_data["courses"].get(cid_cached) or {}
+                if (cm.get("year_month") and self.catalog_only) or (cid_cached in existing_courses and _is_course_completed(existing_courses[cid_cached])):
                     return cid_cached, {
                         "course_id": cid_cached,
                         "title": cm.get("title") or self._slug_to_title(c_url),
@@ -2022,7 +2028,13 @@ class PlatziDriver:
                     }
             if self.catalog_only:
                 time.sleep(1.8)
-            c_info = self.parse_course(c_url)
+            try:
+                c_info = self.parse_course(c_url)
+            except Exception as ex:
+                if embedded_meta:
+                    log(f"Aviso consultando metadata de {c_url} ({ex}); usando metadata base.", "WARN")
+                    return str(embedded_meta.get("course_id") or ""), dict(embedded_meta)
+                raise
             cid = str(c_info.get("course_id") or "")
             if cid:
                 url_to_cid[norm_u] = cid
@@ -2126,19 +2138,20 @@ class PlatziDriver:
                             if resolved_cids:
                                 esc_map[r_title] = list(dict.fromkeys(resolved_cids + ruta_cids))
                             self._save_index(index_data)
-                            self._render_catalog_md(index_data, filename=catalog_filename)
+                            self._render_catalog_md(index_data, filename=catalog_filename, include_unlisted=not is_english_academy)
                             return results
                         norm_p = urllib.parse.urlparse(c_url).path.rstrip("/")
                         cid, c_info = _index_course_meta(c_url, embedded_meta=ruta_meta.get(norm_p))
                         if cid:
                             resolved_cids.append(cid)
-                            if c_info and cid not in index_data["courses"]:
+                            if c_info and (cid not in index_data["courses"] or (c_info.get("year_month") and not index_data["courses"][cid].get("year_month"))):
+                                existing_entry = index_data["courses"].get(cid) or {}
                                 index_data["courses"][cid] = {
-                                    "path": existing_courses.get(cid, ""),
-                                    "title": c_info.get("title") or f"Curso {cid}",
-                                    "launch_date": c_info.get("launch_date", ""),
-                                    "year_month": c_info.get("year_month", ""),
-                                    "url": c_info.get("url", c_url),
+                                    "path": existing_entry.get("path") or existing_courses.get(cid, ""),
+                                    "title": c_info.get("title") or existing_entry.get("title") or f"Curso {cid}",
+                                    "launch_date": c_info.get("launch_date") or existing_entry.get("launch_date", ""),
+                                    "year_month": c_info.get("year_month") or existing_entry.get("year_month", ""),
+                                    "url": c_info.get("url") or existing_entry.get("url", c_url),
                                 }
                         if self.catalog_only:
                             done_courses += 1
@@ -2167,9 +2180,9 @@ class PlatziDriver:
                     if self.catalog_only:
                         self._save_index(index_data)
                 if self.catalog_only:
-                    self._render_catalog_md(index_data, filename=catalog_filename)
+                    self._render_catalog_md(index_data, filename=catalog_filename, include_unlisted=not is_english_academy)
             self._save_index(index_data)
-            self._render_catalog_md(index_data, filename=catalog_filename)
+            self._render_catalog_md(index_data, filename=catalog_filename, include_unlisted=not is_english_academy)
         else:
             raise ValueError(f"URL de Platzi no reconocida (usa /home/, /escuela/, /ruta/ o /cursos/): {url}")
 
