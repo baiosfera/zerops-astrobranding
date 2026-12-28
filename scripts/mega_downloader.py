@@ -31,6 +31,7 @@ import fcntl
 import shutil
 import re
 import json
+import base64
 import time
 import argparse
 import subprocess
@@ -1021,6 +1022,7 @@ class PlatziDriver:
         index_path: str = "/var/www/localstorage/platzi_index.json",
         catalog_only: bool = False,
         recheck: bool = False,
+        sub_lang: Optional[str] = "es",
     ):
         import requests
         self.cookies_path = cookies_path
@@ -1033,6 +1035,7 @@ class PlatziDriver:
         self.index_path = index_path
         self.catalog_only = catalog_only
         self.recheck = recheck
+        self.sub_lang = (sub_lang or "").strip().lower() or None
         self.session = requests.Session()
         self.session.headers.update(self.HEADERS_HTTP)
         self._load_cookies()
@@ -1143,16 +1146,56 @@ class PlatziDriver:
         r.raise_for_status()
         return r.text
 
+    @staticmethod
+    def _normalize_course_url(url: str) -> str:
+        parsed = urllib.parse.urlparse(url)
+        parts = [p for p in parsed.path.split("/") if p]
+        if len(parts) >= 2 and parts[0] == "cursos":
+            return f"https://platzi.com/cursos/{parts[1]}/"
+        return url
+
     def parse_course(self, course_url: str) -> Dict[str, Any]:
         html = self.fetch_html(course_url)
         joined = self._decode_rsc(html)
+        dec = json.JSONDecoder()
 
         course_id = None
-        title = self._slug_to_title(course_url)
-        m_course = re.search(r'"course":\{"course_id":"?(\d+)"?,"title":"([^"]+)"', joined)
-        if m_course:
-            course_id = m_course.group(1)
-            title = m_course.group(2)
+        title = None
+        for m_c in re.finditer(r'"course"\s*:\s*\{', joined):
+            try:
+                c_obj, _ = dec.raw_decode(joined, m_c.end() - 1)
+                if isinstance(c_obj, dict) and c_obj.get("course_id") is not None:
+                    course_id = str(c_obj["course_id"])
+                    if c_obj.get("title"):
+                        title = str(c_obj["title"])
+                    break
+            except Exception:
+                continue
+
+        if course_id is None or not title:
+            for m_cd in re.finditer(r'"courseData"\s*:\s*\{', joined):
+                try:
+                    cd_obj, _ = dec.raw_decode(joined, m_cd.end() - 1)
+                    if isinstance(cd_obj, dict):
+                        if course_id is None and cd_obj.get("id") is not None:
+                            course_id = str(cd_obj["id"])
+                        if not title and (cd_obj.get("title") or cd_obj.get("name")):
+                            title = str(cd_obj.get("title") or cd_obj.get("name"))
+                        if course_id is not None and title:
+                            break
+                except Exception:
+                    continue
+
+        if course_id is None:
+            m_cid = re.search(r'"course_id"\s*:\s*"?(\d+)"?', joined)
+            if m_cid:
+                course_id = m_cid.group(1)
+        if not title:
+            m_cname = re.search(r'"course_name"\s*:\s*"([^"]+)"', joined)
+            if m_cname:
+                title = m_cname.group(1)
+        if not title:
+            title = self._slug_to_title(course_url)
 
         launch_date = ""
         year_month = ""
@@ -1161,18 +1204,37 @@ class PlatziDriver:
             launch_date = m_date.group(1)
             year_month = launch_date[:7]
 
-        idx = joined.find('"syllabusSections":{"concepts":')
-        if idx == -1:
+        modules: Optional[List[Dict[str, Any]]] = None
+        for m_syl in re.finditer(r'"syllabusSections"\s*:\s*\{', joined):
+            try:
+                cand, _ = dec.raw_decode(joined, m_syl.end() - 1)
+                if isinstance(cand, dict) and isinstance(cand.get("concepts"), list):
+                    modules = cand["concepts"]
+                    break
+            except Exception:
+                continue
+
+        if modules is None:
+            for m_con in re.finditer(r'"concepts"\s*:\s*\[', joined):
+                try:
+                    cand_list, _ = dec.raw_decode(joined, m_con.end() - 1)
+                    if isinstance(cand_list, list) and (
+                        not cand_list or isinstance(cand_list[0], dict)
+                    ):
+                        modules = cand_list
+                        break
+                except Exception:
+                    continue
+
+        if modules is None:
             raise RuntimeError(f"No se encontró syllabusSections en {course_url}")
-        dec = json.JSONDecoder()
-        obj, _ = dec.raw_decode(joined, idx + len('"syllabusSections":'))
         return {
             "course_id": course_id,
             "title": title,
             "launch_date": launch_date,
             "year_month": year_month,
             "url": course_url,
-            "modules": obj.get("concepts", []),
+            "modules": modules,
         }
 
     def parse_home(self, home_url: str = "https://platzi.com/home/") -> List[str]:
@@ -1452,7 +1514,73 @@ class PlatziDriver:
                     rutas.append(r_path)
         return title, rutas
 
-    def _select_lowest_hls_variant(self, master_m3u8_url: str) -> str:
+    @staticmethod
+    def _matches_sub_lang(lang_val: str, name_val: str, target_lang: str) -> bool:
+        t = target_lang.strip().lower()
+        lv = (lang_val or "").strip().lower()
+        nv = (name_val or "").strip().lower()
+        if not t:
+            return False
+        if lv == t or lv.startswith(f"{t}-") or lv.startswith(f"{t}_"):
+            return True
+        if t == "es":
+            if lv in {"spa", "esl"} or any(w in nv for w in ("español", "espanol", "spanish")):
+                return True
+        elif t == "en":
+            if lv in {"eng"} or "english" in nv or "inglés" in nv or "ingles" in nv:
+                return True
+        return False
+
+    @classmethod
+    def _parse_subtitle_from_master(cls, lines: List[str], base_url: str, target_lang: str) -> Optional[str]:
+        if not target_lang:
+            return None
+        for ln in lines:
+            if not ln.startswith("#EXT-X-MEDIA:") or "TYPE=SUBTITLES" not in ln:
+                continue
+            lang_m = re.search(r'LANGUAGE="([^"]*)"', ln)
+            name_m = re.search(r'NAME="([^"]*)"', ln)
+            uri_m = re.search(r'URI="([^"]+)"', ln)
+            if not uri_m:
+                continue
+            if cls._matches_sub_lang(
+                lang_m.group(1) if lang_m else "",
+                name_m.group(1) if name_m else "",
+                target_lang,
+            ):
+                return urllib.parse.urljoin(base_url, uri_m.group(1))
+        return None
+
+    @classmethod
+    def _parse_subtitle_from_query(cls, master_m3u8_url: str, target_lang: str) -> Optional[str]:
+        if not target_lang or "?" not in master_m3u8_url:
+            return None
+        try:
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(master_m3u8_url).query)
+            raw_b64 = (qs.get("subtitles") or [None])[0]
+            if not raw_b64:
+                return None
+            padded = raw_b64 + "=" * (-len(raw_b64) % 4)
+            try:
+                decoded = base64.b64decode(padded).decode("utf-8", errors="ignore")
+            except Exception:
+                decoded = base64.urlsafe_b64decode(padded).decode("utf-8", errors="ignore")
+            data = json.loads(decoded)
+            items = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                lang_v = str(item.get("lang") or item.get("language") or item.get("code") or item.get("srclang") or "")
+                name_v = str(item.get("label") or item.get("name") or "")
+                src_v = item.get("src") or item.get("url") or item.get("file") or item.get("uri")
+                if src_v and cls._matches_sub_lang(lang_v, name_v, target_lang):
+                    return urllib.parse.urljoin(master_m3u8_url, str(src_v))
+        except Exception:
+            return None
+        return None
+
+    def _select_hls_tracks(self, master_m3u8_url: str, sub_lang: Optional[str] = "es") -> Tuple[str, Optional[str]]:
+        sub_from_query = self._parse_subtitle_from_query(master_m3u8_url, sub_lang) if sub_lang else None
         r = self._http_get_with_retry(master_m3u8_url, timeout=20, max_retries=4, use_session=True)
         if r.status_code >= 400 and "?" in master_m3u8_url:
             clean_url = master_m3u8_url.split("?", 1)[0]
@@ -1460,6 +1588,10 @@ class PlatziDriver:
             r = self._http_get_with_retry(clean_url, timeout=20, max_retries=4, use_session=True)
         r.raise_for_status()
         lines = [ln.strip() for ln in r.text.splitlines() if ln.strip()]
+        sub_url = (
+            self._parse_subtitle_from_master(lines, getattr(r, "url", None) or master_m3u8_url, sub_lang)
+            if sub_lang else None
+        ) or sub_from_query
         variants: List[Tuple[int, int, str]] = []
         for i, ln in enumerate(lines):
             if ln.startswith("#EXT-X-STREAM-INF:") and i + 1 < len(lines):
@@ -1470,10 +1602,14 @@ class PlatziDriver:
                 stream_url = urllib.parse.urljoin(master_m3u8_url, lines[i + 1])
                 variants.append((height, bw, stream_url))
         if not variants:
-            return master_m3u8_url
+            return master_m3u8_url, sub_url
         variants.sort(key=lambda x: (x[0], x[1]))
         height, bw, chosen = variants[0]
         log(f"Resolución mínima seleccionada: {height}p ({bw // 1000} kbps)", "INFO")
+        return chosen, sub_url
+
+    def _select_lowest_hls_variant(self, master_m3u8_url: str) -> str:
+        chosen, _ = self._select_hls_tracks(master_m3u8_url, sub_lang=None)
         return chosen
 
     def _extract_lesson_resources(self, html: str, joined: str) -> Tuple[List[str], List[str]]:
@@ -1735,34 +1871,95 @@ class PlatziDriver:
         log(f"ffmpeg HLS->TS falló ({res.returncode}): {res.stderr[:200]}", "WARN")
         return False
 
-    def _remux_ts_to_mp4(self, in_ts: str, out_mp4: str, compress_height: Optional[int] = None) -> bool:
+    def _download_subtitle_vtt(self, sub_url: str, out_vtt: str) -> bool:
+        try:
+            r = self._http_get_with_retry(sub_url, timeout=20, max_retries=3, use_session=True)
+            r.raise_for_status()
+            text = r.text
+            if text.lstrip().startswith("#EXTM3U"):
+                seg_urls = [
+                    urllib.parse.urljoin(getattr(r, "url", None) or sub_url, ln.strip())
+                    for ln in text.splitlines()
+                    if ln.strip() and not ln.strip().startswith("#")
+                ]
+                if not seg_urls:
+                    return False
+                parts: List[str] = []
+                for idx, su in enumerate(seg_urls):
+                    sr = self._http_get_with_retry(su, timeout=20, max_retries=3, use_session=True)
+                    sr.raise_for_status()
+                    seg_txt = sr.text.lstrip("\ufeff")
+                    if idx > 0 and seg_txt.startswith("WEBVTT"):
+                        seg_txt = re.sub(r'^WEBVTT[^\n]*\n+', '', seg_txt)
+                    parts.append(seg_txt.strip())
+                text = "\n\n".join(p for p in parts if p)
+                if not text.lstrip().startswith("WEBVTT"):
+                    text = "WEBVTT\n\n" + text
+            if "-->" not in text:
+                return False
+            with open(out_vtt, "w", encoding="utf-8") as f:
+                f.write(text)
+            return os.path.exists(out_vtt) and os.path.getsize(out_vtt) > 16
+        except Exception as ex:
+            log(f"Aviso descargando subtítulos ({sub_url}): {ex}", "WARN")
+            return False
+
+    @staticmethod
+    def _convert_vtt_to_srt(in_vtt: str, out_srt: str) -> bool:
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", in_vtt, out_srt]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            return res.returncode == 0 and os.path.exists(out_srt) and os.path.getsize(out_srt) > 0
+        except Exception:
+            return False
+
+    def _remux_ts_to_mp4(
+        self,
+        in_ts: str,
+        out_mp4: str,
+        compress_height: Optional[int] = None,
+        sub_vtt: Optional[str] = None,
+        sub_lang: str = "es",
+    ) -> bool:
+        use_subs = bool(sub_vtt and os.path.exists(sub_vtt) and os.path.getsize(sub_vtt) > 16)
+        iso_lang = {"es": "spa", "en": "eng"}.get((sub_lang or "es").lower(), "spa")
         if compress_height:
             cmd = [
                 "nice", "-n", "19", "ionice", "-c", "3",
                 "ffmpeg", "-y", "-loglevel", "error", "-threads", "2",
                 "-fflags", "+genpts+igndts",
                 "-i", in_ts,
+            ]
+            if use_subs:
+                cmd += ["-i", sub_vtt, "-map", "0:v:0", "-map", "0:a:0?", "-map", "1:0"]
+            cmd += [
                 "-vf", f"scale=-2:'min(ih,{compress_height})'",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
                 "-c:a", "aac", "-b:a", "64k",
-                "-movflags", "+faststart",
-                out_mp4,
             ]
+            if use_subs:
+                cmd += ["-c:s", "mov_text", "-metadata:s:s:0", f"language={iso_lang}"]
+            cmd += ["-movflags", "+faststart", out_mp4]
         else:
             cmd = [
                 "ffmpeg", "-y", "-loglevel", "error",
                 "-fflags", "+genpts+igndts",
                 "-i", in_ts,
-                "-c", "copy",
-                "-bsf:a", "aac_adtstoasc",
-                "-movflags", "+faststart",
-                out_mp4,
             ]
+            if use_subs:
+                cmd += ["-i", sub_vtt, "-map", "0:v:0", "-map", "0:a:0?", "-map", "1:0"]
+            cmd += ["-c", "copy", "-bsf:a", "aac_adtstoasc"]
+            if use_subs:
+                cmd += ["-c:s", "mov_text", "-metadata:s:s:0", f"language={iso_lang}"]
+            cmd += ["-movflags", "+faststart", out_mp4]
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         except subprocess.TimeoutExpired:
             log("ffmpeg TS->MP4 excedió timeout (600s)", "WARN")
             return False
+        if res.returncode != 0 and use_subs:
+            log(f"ffmpeg remux con subtítulos falló ({res.stderr[:160]}), reintentando sin subtítulos...", "WARN")
+            return self._remux_ts_to_mp4(in_ts, out_mp4, compress_height=compress_height, sub_vtt=None)
         if res.returncode == 0 and os.path.exists(out_mp4) and os.path.getsize(out_mp4) > 1024:
             if Transcoder.get_duration(out_mp4) > 0:
                 return True
@@ -1818,6 +2015,8 @@ class PlatziDriver:
         try:
             total_modules = len(modules)
             for m_idx, mod in enumerate(modules, start=1):
+                if not isinstance(mod, dict):
+                    continue
                 mod_title = self._safe_folder(mod.get("title", f"Modulo_{m_idx}"))
                 videos_mod_dest = self._resolve_videos_module_dir(videos_dest, m_idx, mod_title, total_modules)
                 mod_materials = mod.get("materials", [])
@@ -1920,7 +2119,7 @@ class PlatziDriver:
                             log(f"[{m_idx:02d}.{l_idx:02d}] Sin stream m3u8: {mat_title}", "WARN")
                             skipped += 1
                             continue
-                        low_m3u8 = self._select_lowest_hls_variant(master_m3u8)
+                        low_m3u8, sub_url = self._select_hls_tracks(master_m3u8, sub_lang=self.sub_lang)
                     except Exception as ex:
                         log(f"[{m_idx:02d}.{l_idx:02d}] Error obteniendo stream m3u8 ({mat_title}): {ex}", "WARN")
                         skipped += 1
@@ -1928,10 +2127,18 @@ class PlatziDriver:
                     tmp_ts = os.path.join(stage_dir, f"{base_name}.ts")
                     tmp_mp4 = os.path.join(stage_dir, f"{base_name}.mp4")
                     tmp_m4a = os.path.join(stage_dir, f"{base_name}.m4a")
+                    tmp_vtt = os.path.join(stage_dir, f"{base_name}.{self.sub_lang or 'es'}.vtt")
+                    tmp_srt = os.path.join(stage_dir, f"{base_name}.{self.sub_lang or 'es'}.srt")
 
                     if not self._download_hls_to_ts(low_m3u8, tmp_ts):
                         skipped += 1
                         continue
+
+                    has_sub = False
+                    if self.keep_videos and self.sub_lang and sub_url:
+                        has_sub = self._download_subtitle_vtt(sub_url, tmp_vtt)
+                        if has_sub:
+                            log(f"[{m_idx:02d}.{l_idx:02d}] Subtítulos ({self.sub_lang}) descargados: {base_name}", "INFO")
 
                     # Extraer audio NotebookLM directo del .ts (inmune a broken MP4 headers)
                     if Transcoder.extract_m4a_speech(tmp_ts, tmp_m4a):
@@ -1940,12 +2147,21 @@ class PlatziDriver:
                     else:
                         log(f"[{m_idx:02d}.{l_idx:02d}] Falló audio M4A: {base_name}", "WARN")
 
-                    if self.keep_videos and self._remux_ts_to_mp4(tmp_ts, tmp_mp4, compress_height=self.max_height):
+                    if self.keep_videos and self._remux_ts_to_mp4(
+                        tmp_ts,
+                        tmp_mp4,
+                        compress_height=self.max_height,
+                        sub_vtt=tmp_vtt if has_sub else None,
+                        sub_lang=self.sub_lang or "es",
+                    ):
                         safe_copy2(tmp_mp4, final_mp4)
                         ok_videos += 1
+                        if has_sub and self._convert_vtt_to_srt(tmp_vtt, tmp_srt):
+                            final_srt = os.path.join(videos_mod_dest, f"{base_name}.{self.sub_lang}.srt")
+                            safe_copy2(tmp_srt, final_srt)
 
                     # Purga inmediata en localstorage para no acumular disco ni créditos Zerops
-                    for tmpf in (tmp_ts, tmp_mp4, tmp_m4a):
+                    for tmpf in (tmp_ts, tmp_mp4, tmp_m4a, tmp_vtt, tmp_srt):
                         if os.path.exists(tmpf):
                             try:
                                 os.remove(tmpf)
@@ -2071,7 +2287,8 @@ class PlatziDriver:
             return res
 
         if path.startswith("/cursos/"):
-            res = _process_course(url, parent_dir=os.path.join(self.dest_base, "_CURSOS_SUELTOS"))
+            canonical_url = self._normalize_course_url(url)
+            res = _process_course(canonical_url, parent_dir=os.path.join(self.dest_base, "_CURSOS_SUELTOS"))
             if res:
                 results.append(res)
             self._save_index(index_data)
@@ -2089,6 +2306,15 @@ class PlatziDriver:
                 cid, c_info = _index_course_meta(c_url, embedded_meta=ruta_meta.get(norm_p))
                 if cid:
                     ruta_cids.append(cid)
+                    if c_info and (cid not in index_data["courses"] or (c_info.get("year_month") and not index_data["courses"][cid].get("year_month"))):
+                        existing_entry = index_data["courses"].get(cid) or {}
+                        index_data["courses"][cid] = {
+                            "path": existing_entry.get("path") or existing_courses.get(cid, ""),
+                            "title": c_info.get("title") or existing_entry.get("title") or f"Curso {cid}",
+                            "launch_date": c_info.get("launch_date") or existing_entry.get("launch_date", ""),
+                            "year_month": c_info.get("year_month") or existing_entry.get("year_month", ""),
+                            "url": c_info.get("url") or existing_entry.get("url", c_url),
+                        }
                 if self.catalog_only:
                     continue
                 if cid and (cid in seen_in_run or (cid in existing_courses and os.path.abspath(os.path.dirname(existing_courses[cid])) != os.path.abspath(ruta_dir))):
@@ -2870,6 +3096,97 @@ def run_tests() -> int:
         assert os.path.exists(os.path.join(docs_sub, "01_01_Clase_Titulo largo.pdf"))
         assert os.path.exists(os.path.join(docs_sub, "01_01_Clase_Guia.pdf"))
 
+    # Test 9h: Subtítulos HLS en español (#EXT-X-MEDIA, query base64, remux mov_text y .srt)
+    sub_b64 = base64.b64encode(json.dumps([
+        {"lang": "en", "src": "https://cdn.example.com/en.vtt"},
+        {"lang": "es-419", "src": "https://cdn.example.com/es.vtt"},
+    ]).encode("utf-8")).decode("ascii")
+    assert PlatziDriver._parse_subtitle_from_query(
+        f"https://api.platzi.com/mdstrm/v1/video/abc.m3u8?subtitles={sub_b64}", "es"
+    ) == "https://cdn.example.com/es.vtt"
+
+    master_with_subs = (
+        "#EXTM3U\n"
+        '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",URI="subs/en.m3u8"\n'
+        '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Español",LANGUAGE="es",URI="subs/es.m3u8"\n'
+        "#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=640x360\nlow.m3u8\n"
+    )
+    class _FakeSubM3u8Session:
+        def get(self, url, **kw):
+            return _FakeM3u8Resp(200, master_with_subs)
+    drv_sub = PlatziDriver.__new__(PlatziDriver)
+    drv_sub.USER_AGENT = PlatziDriver.USER_AGENT
+    drv_sub.session = _FakeSubM3u8Session()
+    v_url, s_url = drv_sub._select_hls_tracks("https://api.platzi.com/mdstrm/v1/video/abc.m3u8", sub_lang="es")
+    assert v_url == "https://api.platzi.com/mdstrm/v1/video/low.m3u8"
+    assert s_url == "https://api.platzi.com/mdstrm/v1/video/subs/es.m3u8"
+
+    with tempfile.TemporaryDirectory() as tmp_sub:
+        ts_in = os.path.join(tmp_sub, "sample.ts")
+        vtt_in = os.path.join(tmp_sub, "sample.es.vtt")
+        mp4_out = os.path.join(tmp_sub, "sample.mp4")
+        srt_out = os.path.join(tmp_sub, "sample.es.srt")
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=black:s=160x90:d=2",
+                "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono",
+                "-t", "2", "-c:v", "libx264", "-c:a", "aac", "-f", "mpegts", ts_in,
+            ],
+            check=True,
+        )
+        with open(vtt_in, "w", encoding="utf-8") as vf:
+            vf.write("WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nHola mundo\n")
+        assert drv_sub._remux_ts_to_mp4(ts_in, mp4_out, sub_vtt=vtt_in, sub_lang="es")
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "s:0", "-show_entries", "stream=codec_name:stream_tags=language", "-of", "json", mp4_out],
+            capture_output=True, text=True, check=True,
+        )
+        s_info = json.loads(probe.stdout)["streams"][0]
+        assert s_info["codec_name"] == "mov_text"
+        assert s_info["tags"]["language"] == "spa"
+        assert drv_sub._convert_vtt_to_srt(vtt_in, srt_out)
+        with open(srt_out, "r", encoding="utf-8") as sf:
+            assert "Hola mundo" in sf.read()
+
+    # Test 9i: parse_course soporta syllabusSections con claves previas a "concepts" (ej. "assessment")
+    drv_parse = PlatziDriver.__new__(PlatziDriver)
+    drv_parse.USER_AGENT = PlatziDriver.USER_AGENT
+    rsc_assess = (
+        '<script>self.rsc.push("1:{\\"course\\":{\\"course_id\\":999,\\"title\\":\\"Curso Test\\"},'
+        '\\"launch_date\\":\\"2024-05-01T00:00:00Z\\",\\"syllabusSections\\":{\\"assessment\\":{\\"id\\":\\"\\"},'
+        '\\"concepts\\":[{\\"id\\":1,\\"title\\":\\"Mod 1\\",\\"materials\\":[]}]}}")</script>'
+    )
+    drv_parse.fetch_html = lambda u: rsc_assess
+    parsed_c = drv_parse.parse_course("/cursos/persuasion/")
+    assert parsed_c["course_id"] == "999" and len(parsed_c["modules"]) == 1
+
+    # Test 9j: parse_course soporta claves ordenadas alfabeticamente, RSC ref en syllabusSections.concepts y normalizacion de URL de clase
+    assert PlatziDriver._normalize_course_url("https://platzi.com/cursos/jalisco-al-100/ingles-que-abre-puertas-en-la-industria/") == "https://platzi.com/cursos/jalisco-al-100/"
+    rsc_ref = (
+        '<script>self.rsc.push("1:{\\"course\\":{\\"access_tier\\":\\"1\\",\\"course_id\\":\\"13088\\",\\"title\\":\\"Tu Siguiente Nivel Jalisco al 100\\"},'
+        '\\"concepts\\":[{\\"id\\":28207,\\"title\\":\\"Mod A\\",\\"materials\\":[]}],'
+        '\\"syllabusSections\\":{\\"assessment\\":{\\"id\\":\\"\\"},\\"concepts\\":\\"$b8:props:concepts\\"}}")</script>'
+    )
+    drv_parse.fetch_html = lambda u: rsc_ref
+    parsed_ref = drv_parse.parse_course("https://platzi.com/cursos/jalisco-al-100/ingles-que-abre-puertas-en-la-industria/")
+    assert parsed_ref["course_id"] == "13088"
+    assert parsed_ref["title"] == "Tu Siguiente Nivel Jalisco al 100"
+    assert isinstance(parsed_ref["modules"], list) and len(parsed_ref["modules"]) == 1 and parsed_ref["modules"][0]["title"] == "Mod A"
+
+    # Test 9k: /ruta/ con --catalog-only guarda titulo y year_month en index_data["courses"] y CATALOGO_PLATZI.md
+    with tempfile.TemporaryDirectory() as tmp_ruta:
+        drv_ruta = PlatziDriver(dest_base=tmp_ruta, index_path=os.path.join(tmp_ruta, "idx.json"), catalog_only=True)
+        drv_ruta.parse_ruta_with_meta = lambda u: (
+            "Portugués",
+            ["/cursos/portugues/"],
+            {"/cursos/portugues": {"course_id": "1477", "title": "Curso de Portugués para Hispanohablantes", "url": "/cursos/portugues/", "launch_date": "2019-01-31T19:00:00-05:00", "year_month": "2019-01"}},
+        )
+        drv_ruta.run("https://platzi.com/ruta/portugues/")
+        with open(os.path.join(tmp_ruta, "CATALOGO_PLATZI.md"), "r", encoding="utf-8") as cf:
+            cat_txt = cf.read()
+        assert "Curso de Portugués para Hispanohablantes" in cat_txt and "[2019-01]" in cat_txt and "Curso 1477" not in cat_txt
+
     print(f"  {GREEN}✓{RESET} PlatziDriver: Biblioteca CURSOS/YYYY-MM_, subcarpetas de módulo, retry 429, PDF shield y merge index verificados.")
 
     # Test 10: Verify ffprobe and ffmpeg availability
@@ -2962,6 +3279,8 @@ def main():
     p_platzi.add_argument("--limit", type=int, default=None, help="Límite de cursos a descargar (útil para piloto).")
     p_platzi.add_argument("--catalog-only", action="store_true", help="Genera CATALOGO_PLATZI.md y platzi_index.json sin descargar videos ni audios.")
     p_platzi.add_argument("--recheck", action="store_true", help="Fuerza re-verificación clase por clase en cursos ya completados.")
+    p_platzi.add_argument("--sub-lang", default="es", help="Idioma de subtítulos HLS a embeber en .mp4 y guardar como .srt (default: es).")
+    p_platzi.add_argument("--no-subs", action="store_true", help="Desactiva la descarga e incrustación de subtítulos en los videos.")
 
     # Comando 8: platzi-repair-docs
     p_rep = subparsers.add_parser("platzi-repair-docs", help="Audita DOCS/ existentes, repara PDFs sin extensión y reintenta recursos faltantes.")
@@ -3050,6 +3369,7 @@ def main():
             max_height=args.max_height,
             catalog_only=args.catalog_only,
             recheck=args.recheck,
+            sub_lang=None if args.no_subs else args.sub_lang,
         )
         driver.run(args.link)
 
